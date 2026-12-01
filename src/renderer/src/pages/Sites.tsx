@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react'
-import type { Site, SiteType } from '@shared/types'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import type { BlockedHost, Site, SiteType } from '@shared/types'
 import { SITE_TYPE_LABEL, SITE_TYPE_TAG } from '@shared/siteLabels'
 import { Switch } from '@/components/Switch'
 import { EmptyState } from '@/components/EmptyState'
@@ -7,6 +7,15 @@ import { Icon } from '@/components/icons'
 import { useApp } from '@/store/useApp'
 
 const TYPE_ORDER: SiteType[] = [3, 4, 1, 0, 2]
+
+/** 站点接口地址里的 host；黑名单就是按它记的 */
+function hostOf(api: string): string {
+  try {
+    return new URL(api).host.toLowerCase()
+  } catch {
+    return ''
+  }
+}
 
 export function Sites(): JSX.Element {
   const sites = useApp((s) => s.sites)
@@ -24,9 +33,29 @@ export function Sites(): JSX.Element {
   const [showUnsupported, setShowUnsupported] = useState(false)
   const [testing, setTesting] = useState<Record<string, boolean>>({})
   const [health, setHealth] = useState<Record<string, { ok: boolean; text: string }>>({})
+  const [blacklist, setBlacklist] = useState<BlockedHost[]>([])
+  const [showBlacklist, setShowBlacklist] = useState(false)
+
+  const loadBlacklist = useCallback(async (): Promise<void> => {
+    try {
+      setBlacklist(await window.api.sites.blacklist())
+    } catch {
+      /* 读不到黑名单不影响主流程 */
+    }
+  }, [])
+
+  useEffect(() => {
+    void loadBlacklist()
+  }, [loadBlacklist])
 
   const supported = useMemo(() => sites.filter((s) => !s.unsupported), [sites])
   const unsupported = useMemo(() => sites.filter((s) => s.unsupported), [sites])
+  // 不可用分两类：测试失败被拉黑的，和本来就要 Spider 的
+  const blocked = useMemo(
+    () => sites.filter((s) => s.unsupported?.includes('黑名单')).length,
+    [sites]
+  )
+  const spiderOnly = unsupported.length - blocked
 
   const sourceNames = useMemo(
     () => Array.from(new Set(sites.map((s) => s.sourceName))).sort(),
@@ -63,7 +92,12 @@ export function Sites(): JSX.Element {
         ...h,
         [site.key]: { ok: result.ok, text: result.ok ? `${result.ms}ms · ${result.message}` : result.message }
       }))
-      if (!result.ok) notify(`${site.name}：${result.message}`, 'warn')
+      if (!result.ok) {
+        notify(`${site.name}：${result.message}`, 'warn')
+        // 失败会被记进失效源黑名单，刷新一次让列表同步
+        void refreshSites()
+        void loadBlacklist()
+      }
     } finally {
       setTesting((t) => {
         const next = { ...t }
@@ -76,7 +110,21 @@ export function Sites(): JSX.Element {
   async function testAllVisible(): Promise<void> {
     const targets = filtered.filter((s) => !s.unsupported && s.enabled)
     for (const site of targets) await test(site)
+    await refreshSites()
+    await loadBlacklist()
     notify(`已测试 ${targets.length} 个站点`, 'success')
+  }
+
+  async function removeBlacklist(host: string): Promise<void> {
+    setBlacklist(await window.api.sites.removeBlacklist(host))
+    await refreshSites()
+    notify(`已移出黑名单：${host}`, 'success')
+  }
+
+  async function clearBlacklist(): Promise<void> {
+    setBlacklist(await window.api.sites.clearBlacklist())
+    await refreshSites()
+    notify('已清空失效源黑名单', 'success')
   }
 
   const enabledKeys = filtered.filter((s) => s.enabled && !s.unsupported).map((s) => s.key)
@@ -107,7 +155,8 @@ export function Sites(): JSX.Element {
           <div className="page-sub">
             共 {supported.length} 个可用站点 · 启用 {supported.filter((s) => s.enabled).length} 个 ·
             当前列表 {filtered.length} 个
-            {unsupported.length ? ` · ${unsupported.length} 个站点依赖 Spider，桌面端无法播放` : ''}
+            {spiderOnly ? ` · ${spiderOnly} 个站点依赖 Spider，桌面端无法播放` : ''}
+            {blocked ? ` · ${blocked} 个已拉黑（测试未通过）` : ''}
             {liveSources ? ` · 另有 ${liveSources} 路直播源，在「电视直播」页` : ''}
           </div>
         </div>
@@ -194,7 +243,55 @@ export function Sites(): JSX.Element {
             <span className="chip-count">{unsupported.length}</span>
           </button>
         ) : null}
+
+        {blacklist.length ? (
+          <button
+            type="button"
+            className={`chip${showBlacklist ? ' active' : ''}`}
+            title="测试失败的源按域名记在这里，搜索和首页都会跳过它们"
+            onClick={() => setShowBlacklist((v) => !v)}
+          >
+            黑名单 <span className="chip-count">{blacklist.length}</span>
+          </button>
+        ) : null}
       </div>
+
+      {showBlacklist && blacklist.length ? (
+        <div className="panel blacklist-panel">
+          <div className="blacklist-head">
+            <span>测试失败被屏蔽的源（按域名去重），搜索和首页都不会再请求</span>
+            <button type="button" className="btn btn-sm" onClick={() => void clearBlacklist()}>
+              全部清空
+            </button>
+          </div>
+          <div className="list">
+            {blacklist.map((b) => (
+              <div className="list-row" key={b.host}>
+                <div className="list-row-main">
+                  <div className="list-row-title">
+                    <span className="truncate mono">{b.host}</span>
+                    <span className="tag tag-outline">{b.name}</span>
+                  </div>
+                  <div className="list-row-sub">
+                    <span style={{ color: 'var(--warn)' }}>{b.reason}</span>
+                    <span style={{ margin: '0 8px' }}>·</span>
+                    <span>{new Date(b.at).toLocaleString('zh-CN')}</span>
+                  </div>
+                </div>
+                <div className="list-row-actions">
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={() => void removeBlacklist(b.host)}
+                  >
+                    移出
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      ) : null}
 
       <div className="panel">
         <div className="list">
@@ -244,14 +341,24 @@ export function Sites(): JSX.Element {
                 )}
 
                 <div className="list-row-actions">
-                  <button
-                    type="button"
-                    className="btn btn-sm"
-                    disabled={Boolean(testing[site.key]) || Boolean(site.unsupported)}
-                    onClick={() => void test(site)}
-                  >
-                    {testing[site.key] ? <span className="spin" /> : null} 测试
-                  </button>
+                  {site.unsupported?.includes('黑名单') ? (
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      onClick={() => void removeBlacklist(hostOf(site.api))}
+                    >
+                      移出黑名单
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      disabled={Boolean(testing[site.key]) || Boolean(site.unsupported)}
+                      onClick={() => void test(site)}
+                    >
+                      {testing[site.key] ? <span className="spin" /> : null} 测试
+                    </button>
+                  )}
                 </div>
               </div>
             )

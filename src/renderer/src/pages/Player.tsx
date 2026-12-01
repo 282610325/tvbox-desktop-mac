@@ -1,6 +1,6 @@
 import Artplayer from 'artplayer'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { EmptyState } from '@/components/EmptyState'
 import { AiSummary } from '@/components/AiSummary'
 import { ExternalPlayerButton } from '@/components/ExternalPlayerButton'
@@ -9,6 +9,7 @@ import { Poster } from '@/components/Poster'
 import { Icon } from '@/components/icons'
 import { detailKey, findSourceGroup, useApp } from '@/store/useApp'
 import { createArt } from '@/utils/artplayer'
+import { formatClock } from '@/utils/format'
 import { isDirectMedia, isHls, pickPlayableLine } from '@/utils/media'
 import { isPlayerWindow } from '@/utils/playerWindow'
 
@@ -64,6 +65,32 @@ export function Player(): JSX.Element {
       return undefined
     }
   }, [site?.api])
+
+  // 从观看历史点「继续观看」时，地址上会带 ?t=秒。hls 的 duration 要等清单
+  // 解析完才有效，所以这里轮询等播放器就绪，跳一次就停，不反复 seek。
+  const [searchParams] = useSearchParams()
+  const resumeAt = Math.max(0, Math.floor(Number(searchParams.get('t') ?? '') || 0))
+
+  useEffect(() => {
+    if (!resumeAt) return
+    let tries = 0
+    const timer = window.setInterval(() => {
+      const art = artRef.current
+      tries++
+      const duration = Number(art?.duration ?? 0)
+      if (art && Number.isFinite(duration) && duration > 0) {
+        window.clearInterval(timer)
+        // 剩下不到 10 秒就当看完了，从头开始，免得一进去直接播完
+        if (resumeAt < duration - 10 && Math.abs(art.currentTime - resumeAt) > 3) {
+          art.currentTime = resumeAt
+          notify(`已从 ${formatClock(resumeAt)} 继续播放`)
+        }
+      } else if (tries > 60) {
+        window.clearInterval(timer)
+      }
+    }, 500)
+    return () => window.clearInterval(timer)
+  }, [resumeAt, episode?.url, notify])
 
   useEffect(() => {
     let alive = true

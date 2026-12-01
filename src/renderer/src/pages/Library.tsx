@@ -103,7 +103,14 @@ export function Library(): JSX.Element {
           const item = shownOf(group)
           const pct = watchPercent(item)
           const altKey = libraryKey(item.siteKey, item.vodId)
-          const playTo = `/play/${encodeURIComponent(item.siteKey)}/${encodeURIComponent(item.vodId)}/${item.lineIndex}/${item.epIndex}`
+          // 继续观看要精确回到上次那一秒；快看完了（剩不到 15 秒）就从头开始
+          const resumeAt =
+            item.position > 5 && item.duration > 0 && item.position < item.duration - 15
+              ? Math.floor(item.position)
+              : 0
+          const playTo = `/play/${encodeURIComponent(item.siteKey)}/${encodeURIComponent(item.vodId)}/${item.lineIndex}/${item.epIndex}${
+            resumeAt ? `?t=${resumeAt}` : ''
+          }`
           return (
             <div className="history-row" key={group.key}>
               <Link className="history-poster" to={playTo}>
@@ -153,7 +160,11 @@ export function Library(): JSX.Element {
                 ) : null}
               </div>
               <div className="history-actions">
-                <Link className="btn btn-sm btn-primary" to={playTo}>
+                <Link
+                  className="btn btn-sm btn-primary"
+                  to={playTo}
+                  title={resumeAt ? `从 ${formatClock(resumeAt)} 继续播放` : '从头播放'}
+                >
                   <Icon name="play" size={13} />
                   继续观看
                 </Link>

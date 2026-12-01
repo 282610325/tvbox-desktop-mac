@@ -22,6 +22,10 @@ export const IPC = {
   sitesSetEnabled: 'sites:set-enabled',
   sitesSetAllEnabled: 'sites:set-all-enabled',
   sitesTest: 'sites:test',
+  /** 失效源黑名单：测试失败的 host，加载时直接跳过 */
+  sitesBlacklist: 'sites:blacklist',
+  sitesBlacklistRemove: 'sites:blacklist-remove',
+  sitesBlacklistClear: 'sites:blacklist-clear',
 
   searchRun: 'search:run',
   searchCancel: 'search:cancel',

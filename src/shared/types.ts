@@ -35,6 +35,17 @@ export interface Site {
   rules?: HtmlRules
 }
 
+/** 一条失效源黑名单记录，按 host 去重 */
+export interface BlockedHost {
+  host: string
+  /** 第一次加入时用的站点名 */
+  name: string
+  /** 当时的失败原因 */
+  reason: string
+  /** 最近一次失败的时间戳 */
+  at: number
+}
+
 export interface HtmlRules {
   list?: string
   name?: string
@@ -495,6 +506,8 @@ export interface PlayTarget {
   vodId: string
   lineIndex: number
   epIndex: number
+  /** 从第几秒开始播（从观看历史点「继续观看」时带上） */
+  startAt?: number
 }
 
 /** 独立播放器窗口里的直播目标：频道名 + 全部线路（原始地址可能是房间号协议） */

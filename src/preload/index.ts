@@ -6,6 +6,7 @@ import type {
   AiSummaryResult,
   AppInfo,
   AppSettings,
+  BlockedHost,
   CategoryBucket,
   CategoryPage,
   Celebrity,
@@ -73,7 +74,12 @@ const api = {
       ipcRenderer.invoke(IPC.sitesSetEnabled, key, enabled),
     setAllEnabled: (keys: string[], enabled: boolean): Promise<void> =>
       ipcRenderer.invoke(IPC.sitesSetAllEnabled, keys, enabled),
-    test: (key: string): Promise<TestResult> => ipcRenderer.invoke(IPC.sitesTest, key)
+    test: (key: string): Promise<TestResult> => ipcRenderer.invoke(IPC.sitesTest, key),
+    /** 失效源黑名单 */
+    blacklist: (): Promise<BlockedHost[]> => ipcRenderer.invoke(IPC.sitesBlacklist),
+    removeBlacklist: (host: string): Promise<BlockedHost[]> =>
+      ipcRenderer.invoke(IPC.sitesBlacklistRemove, host),
+    clearBlacklist: (): Promise<BlockedHost[]> => ipcRenderer.invoke(IPC.sitesBlacklistClear)
   },
 
   search: {

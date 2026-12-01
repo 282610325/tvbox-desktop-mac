@@ -44,13 +44,13 @@ export interface SourcePreset {
 const PUBLIC_CMS: SourcePreset = {
   id: 'public-cms',
   name: '公开可用源（苹果CMS 采集站）',
-  desc: '实测存活的 10 个公开采集接口 + 1 个公开直播源（2026-11-23 复测，含 LibreTV 讨论区里的金鹰 / 百度 / 最大资源）。这类源随时可能失效，失效后在「影视源」「电视直播」页一看便知。',
-  siteCount: 10,
+  desc: '40 个公开采集接口（2026-12-01 从 GitHub 上近期仍在更新的 TVBox 配置仓库汇总去重后集成），全部是标准苹果CMS v10 的 /api.php/provide/vod。这类源随时可能失效，失效后在「影视源」页点「测试」即可看出来。',
+  siteCount: 40,
   liveCount: 1,
   config: {
     format: 'tvbox-desktop/1',
     name: '公开可用源（苹果CMS 采集站）',
-    note: '实测存活的公开采集接口，全部是标准苹果CMS v10 的 /api.php/provide/vod。判断标准：列表接口有数据、带 wd 的搜索有结果、详情能解析出剧集地址、至少一条线路能拉到 m3u8。2026-11-23 复测：移除了已超时的量子资源、电影天堂资源、光速资源、素博资源，新增 LibreTV discussions/652 里的金鹰资源、百度资源、最大资源。接口随时可能失效，失效后在「影视源」页点「测试」即可看出来。',
+    note: '前 10 个是 2026-11-23 实测存活的接口（含 LibreTV 讨论区里的金鹰 / 百度 / 最大资源）。2026-12-01 又从 GitHub 上近期仍在更新的几个 TVBox 配置仓库（cluntop/tvbox、lsx9988/my-tvbox-cfg、xiongjian83/TvBox、fangkuia/XPTV、franksun1211/TVBOX、fenghao0/tvbox-jk）汇总去重，补了 30 个正规影视采集站；成人向站点已按名称剔除。这批新增的没有逐个实测，接口随时可能失效，在「影视源」页点「测试」即可筛掉。',
     sites: [
       {
         key: 'ffzy',
@@ -123,6 +123,217 @@ const PUBLIC_CMS: SourcePreset = {
         type: 'cms',
         api: 'http://zuidazy.me/api.php/provide/vod',
         searchable: 1
+      },
+      // 以下 30 个是 2026-12-01 从 GitHub 近期更新的配置仓库汇总所得，未逐个实测
+      {
+        key: 'lziapi',
+        name: '量子资源',
+        type: 'cms',
+        api: 'https://cj.lziapi.com/api.php/provide/vod',
+        searchable: 1
+      },
+      {
+        key: 'sonyapi',
+        name: '索尼资源',
+        type: 'cms',
+        api: 'https://suoniapi.com/api.php/provide/vod',
+        searchable: 1
+      },
+      {
+        key: 'guangsu',
+        name: '光速资源',
+        type: 'cms',
+        api: 'https://api.guangsuapi.com/api.php/provide/vod',
+        searchable: 1
+      },
+      {
+        key: 'bfzy',
+        name: '暴风资源',
+        type: 'cms',
+        api: 'https://bfzyapi.com/api.php/provide/vod',
+        searchable: 1
+      },
+      {
+        key: 'tiankong',
+        name: '天空资源',
+        type: 'cms',
+        api: 'https://api.tiankongapi.com/api.php/provide/vod',
+        searchable: 1
+      },
+      {
+        key: 'wolong',
+        name: '卧龙资源',
+        type: 'cms',
+        api: 'https://collect.wolongzyw.com/api.php/provide/vod',
+        searchable: 1
+      },
+      {
+        key: 'sdzy',
+        name: '闪电资源',
+        type: 'cms',
+        api: 'http://sdzyapi.com/api.php/provide/vod',
+        searchable: 1
+      },
+      {
+        key: 'xinlang',
+        name: '新浪资源',
+        type: 'cms',
+        api: 'http://api.xinlangapi.com/xinlangapi.php/provide/vod',
+        searchable: 1
+      },
+      {
+        key: 'jszy',
+        name: '极速资源',
+        type: 'cms',
+        api: 'https://jszyapi.com/api.php/provide/vod',
+        searchable: 1
+      },
+      {
+        key: 'yhzy',
+        name: '樱花资源',
+        type: 'cms',
+        api: 'https://m3u8.apiyhzy.com/api.php/provide/vod',
+        searchable: 1
+      },
+      {
+        key: 'keke',
+        name: '可可资源',
+        type: 'cms',
+        api: 'https://caiji.kekezyapi.com/api.php/provide/vod',
+        searchable: 1
+      },
+      {
+        key: 'qhzy',
+        name: '奇虎资源',
+        type: 'cms',
+        api: 'https://caiji.qhzyapi.com/api.php/provide/vod',
+        searchable: 1
+      },
+      {
+        key: 'damo',
+        name: '大漠资源',
+        type: 'cms',
+        api: 'https://damozy.com/api.php/provide/vod',
+        searchable: 1
+      },
+      {
+        key: 'kuaikan',
+        name: '快看资源',
+        type: 'cms',
+        api: 'https://kuaikan-api.com/api.php/provide/vod',
+        searchable: 1
+      },
+      {
+        key: 'kuaiyun',
+        name: '快云资源',
+        type: 'cms',
+        api: 'https://www.kuaiyunzy.com/api.php/provide/vod',
+        searchable: 1
+      },
+      {
+        key: 'skm3u8',
+        name: '速看资源',
+        type: 'cms',
+        api: 'https://ziyuan.skm3u8.com/api.php/provide/vod',
+        searchable: 1
+      },
+      {
+        key: 'tomcaiji',
+        name: 'TOM 资源',
+        type: 'cms',
+        api: 'https://api.tomcaiji.com/api.php/provide/vod',
+        searchable: 1
+      },
+      {
+        key: 'kczy',
+        name: '快车资源',
+        type: 'cms',
+        api: 'https://caiji.kczyapi.com/api.php/provide/vod',
+        searchable: 1
+      },
+      {
+        key: 'yikan',
+        name: '易看资源',
+        type: 'cms',
+        api: 'https://api.yikanapi.com/api.php/provide/vod',
+        searchable: 1
+      },
+      {
+        key: 'feisu',
+        name: '飞速资源',
+        type: 'cms',
+        api: 'https://www.feisuzy.com/api.php/provide/vod',
+        searchable: 1
+      },
+      {
+        key: 'leshi',
+        name: '乐视资源',
+        type: 'cms',
+        api: 'https://leshizyapi.com/api.php/provide/vod',
+        searchable: 1
+      },
+      {
+        key: 'huyaapi',
+        name: '虎牙资源',
+        type: 'cms',
+        api: 'https://www.huyaapi.com/api.php/provide/vod',
+        searchable: 1
+      },
+      {
+        key: 'kuake',
+        name: '夸克资源',
+        type: 'cms',
+        api: 'http://kuakezy1.com/api.php/provide/vod',
+        searchable: 1
+      },
+      {
+        key: 'xkan',
+        name: '享看资源',
+        type: 'cms',
+        api: 'https://xkanzy10.com/api.php/provide/vod',
+        searchable: 1
+      },
+      {
+        key: 'mkzy',
+        name: '秒看资源',
+        type: 'cms',
+        api: 'https://mkzy.vip/api.php/provide/vod',
+        searchable: 1
+      },
+      {
+        key: 'leida',
+        name: '电影雷达',
+        type: 'cms',
+        api: 'https://www.dianyingleida.com/api.php/provide/vod',
+        searchable: 1
+      },
+      {
+        key: 'rrvip',
+        name: '人人影视',
+        type: 'cms',
+        api: 'https://www.rrvipw.com/api.php/provide/vod',
+        searchable: 1
+      },
+      {
+        key: 'api155',
+        name: '155 资源',
+        type: 'cms',
+        api: 'https://155api.com/api.php/provide/vod',
+        searchable: 1
+      },
+      {
+        key: 'jiguang',
+        name: '极光资源',
+        type: 'cms',
+        api: 'https://jiguang.la/api.php/provide/vod',
+        searchable: 1
+      },
+      {
+        key: 'zy042',
+        name: '42 资源',
+        type: 'cms',
+        api: 'https://www.42.la/api.php/provide/vod',
+        searchable: 1
       }
     ],
     // 只留 IPv4 那一条。实测 Gather.m3u 的 123 条线路里 108 条（88%）拉不起来，
@@ -186,21 +397,7 @@ const FANTAIYING_LIVE: SourcePreset = {
   }
 }
 
-/**
- * 饭太硬导航的原始在线订阅。加上之后能拿到 100 个站点、2 个直播源、4 个解析接口，
- * 但站点 api 全是 csp_*（Spider），桌面端会统一标成「不支持」——保留它是为了
- * 让用户能看到这个源的完整内容，以及随时享受直播 / 解析部分的更新。
- */
-const FANTAIYING_WANGERXIAO: SourcePreset = {
-  id: 'fantaiying-wangerxiao',
-  name: '饭太硬导航 · 王二小（在线订阅）',
-  desc: '饭太硬导航页里的王二小/牛二接口，实测能拉取。注意：其中 100 个站点都依赖 Spider（csp_*），macOS 桌面端无法播放；只有直播源与解析接口可用。',
-  siteCount: 100,
-  liveCount: 2,
-  url: 'https://9280.kstore.vip/aiwex.json'
-}
-
-export const SOURCE_PRESETS: SourcePreset[] = [PUBLIC_CMS, FANTAIYING_LIVE, FANTAIYING_WANGERXIAO]
+export const SOURCE_PRESETS: SourcePreset[] = [PUBLIC_CMS, FANTAIYING_LIVE]
 
 export function listPresets(): SourcePresetInfo[] {
   return SOURCE_PRESETS.map(({ id, name, desc, siteCount, liveCount }) => ({

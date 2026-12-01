@@ -46,6 +46,7 @@ import { cancelSearch, searchAll } from './services/search'
 import { lookupCelebrity, listCelebrityWorks } from './services/celebrity'
 import { DEFAULT_SETTINGS, getSettings, saveSettings } from './services/settings'
 import { getSites, setSiteEnabled, setSitesEnabled, testSite } from './services/sites'
+import { clearBlocked, listBlocked, unblockByHost } from './services/siteBlacklist'
 import { addPreset, ensureBundledSources, listPresets, refreshBundledPresets } from './services/presets'
 import {
   addSource,
@@ -183,7 +184,9 @@ async function createWindow(): Promise<void> {
 }
 
 function playHash(target: PlayTarget): string {
-  return `/play/${encodeURIComponent(target.siteKey)}/${encodeURIComponent(target.vodId)}/${target.lineIndex}/${target.epIndex}`
+  const base = `/play/${encodeURIComponent(target.siteKey)}/${encodeURIComponent(target.vodId)}/${target.lineIndex}/${target.epIndex}`
+  const startAt = Math.floor(Number(target.startAt) || 0)
+  return startAt > 0 ? `${base}?t=${startAt}` : base
 }
 
 function loadPlayerWindow(win: BrowserWindow, target: PlayTarget): Promise<void> {
@@ -251,6 +254,8 @@ async function openPlayerWindow(target: PlayTarget): Promise<void> {
     lineIndex: Math.max(0, Number(target?.lineIndex) || 0),
     epIndex: Math.max(0, Number(target?.epIndex) || 0)
   }
+  const startAt = Math.floor(Number(target?.startAt) || 0)
+  if (startAt > 0) clean.startAt = startAt
   if (!clean.siteKey || !clean.vodId) throw new Error('播放目标不完整')
 
   liveTarget = null
@@ -391,6 +396,15 @@ function registerIpc(): void {
     setSitesEnabled(keys, enabled)
   )
   ipcMain.handle(IPC.sitesTest, (_e, key: string) => testSite(key))
+  ipcMain.handle(IPC.sitesBlacklist, () => listBlocked())
+  ipcMain.handle(IPC.sitesBlacklistRemove, async (_e, host: string) => {
+    await unblockByHost(host)
+    return listBlocked()
+  })
+  ipcMain.handle(IPC.sitesBlacklistClear, async () => {
+    await clearBlocked()
+    return listBlocked()
+  })
 
   ipcMain.handle(
     IPC.searchRun,

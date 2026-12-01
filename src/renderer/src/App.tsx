@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { NavLink, Route, Routes, useNavigate, useParams } from 'react-router-dom'
+import { NavLink, Route, Routes, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import type { LivePlayTarget } from '@shared/types'
 import { Sidebar } from '@/components/Sidebar'
 import { TopBar } from '@/components/TopBar'
@@ -97,8 +97,11 @@ function PlayerWindowRoutes(): JSX.Element {
     })
     const offNavigate = window.api.player.onNavigate((t) => {
       setLive(null)
+      const startAt = Math.floor(Number(t.startAt) || 0)
       navigate(
-        `/play/${encodeURIComponent(t.siteKey)}/${encodeURIComponent(t.vodId)}/${t.lineIndex}/${t.epIndex}`
+        `/play/${encodeURIComponent(t.siteKey)}/${encodeURIComponent(t.vodId)}/${t.lineIndex}/${t.epIndex}${
+          startAt > 0 ? `?t=${startAt}` : ''
+        }`
       )
     })
     return () => {
@@ -136,6 +139,7 @@ function PlayerWindowRoutes(): JSX.Element {
  */
 function PlayRedirect(): JSX.Element {
   const params = useParams()
+  const [search] = useSearchParams()
   const navigate = useNavigate()
   const notify = useApp((s) => s.notify)
   const fired = useRef(false)
@@ -149,17 +153,19 @@ function PlayRedirect(): JSX.Element {
       navigate('/', { replace: true })
       return
     }
+    const startAt = Math.floor(Number(search.get('t') ?? '') || 0)
     void window.api.player
       .openWindow({
         siteKey,
         vodId,
         lineIndex: Number(params.lineIndex ?? 0) || 0,
-        epIndex: Number(params.epIndex ?? 0) || 0
+        epIndex: Number(params.epIndex ?? 0) || 0,
+        ...(startAt > 0 ? { startAt } : {})
       })
       .catch((err: Error) => notify(`打开播放器失败：${err.message}`, 'danger'))
     if (window.history.length > 1) navigate(-1)
     else navigate('/', { replace: true })
-  }, [navigate, notify, params.siteKey, params.vodId, params.lineIndex, params.epIndex])
+  }, [navigate, notify, params.siteKey, params.vodId, params.lineIndex, params.epIndex, search])
 
   return (
     <div className="boot">
