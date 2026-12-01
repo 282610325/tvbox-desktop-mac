@@ -8,10 +8,11 @@ import { fetchJson } from './http'
  * 「搜索框输演员名」必须先把名字翻译成作品名。这里用影人库做这一步，
  * 结果只出现在搜索页的作品墙里，界面上不出现数据源的身份信息。
  *
- * 两个接口都必须带移动端 UA + m.douban.com 的 Referer，否则拿不到 JSON。
+ * 影人搜索、影人资料、作品三个接口都必须带移动端 UA + m.douban.com 的 Referer，否则拿不到 JSON。
  */
 
-const SUGGEST = 'https://movie.douban.com/j/subject_suggest'
+const SEARCH = 'https://m.douban.com/rexxar/api/v2/search'
+const PERSONAGE = 'https://m.douban.com/rexxar/api/v2/personage'
 const REXXAR = 'https://m.douban.com/rexxar/api/v2/celebrity'
 const UA =
   'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1'
@@ -21,12 +22,27 @@ const WORK_COUNT = 50
 /** 展开全部时最多拉这么多部，防止个别影人几百部时连发十几个请求 */
 const WORK_MAX = 300
 
-interface SuggestItem {
+interface SearchPayload {
+  subjects?: {
+    items?: Array<{
+      layout?: string
+      target?: {
+        id?: string
+        title?: string
+        latin_title?: string
+        cover?: { large?: { url?: string } }
+      }
+    }>
+  }
+}
+
+/** 影人页：rexxar 搜索返回的是 personage id，作品接口要的是 celebrity_id */
+interface PersonagePayload {
   id?: string
   title?: string
-  sub_title?: string
-  img?: string
-  type?: string
+  latin_title?: string
+  avatar?: string
+  celebrity_id?: string
 }
 
 interface WorksPayload {
@@ -44,28 +60,44 @@ interface WorksPayload {
   }>
 }
 
-/** 名字 → 影人 id。优先精确同名的条目，否则取第一条影人结果 */
+/**
+ * 名字 → 影人 id。
+ *
+ * 原来的 movie.douban.com/j/subject_suggest 已经不再返回数据（任何名字都是 `[]`），
+ * 改用 rexxar 搜索：结果里 layout 为 person 的条目就是影人，再读一次影人页换出
+ * 作品接口需要的 celebrity_id。
+ *
+ * 优先精确同名的条目，否则取第一条影人结果。
+ */
 async function findCelebrity(name: string): Promise<{
   id: string
   name: string
   enName: string
   avatar: string
 } | null> {
-  const list = await fetchJson<SuggestItem[]>(`${SUGGEST}?q=${encodeURIComponent(name)}`, {
-    header: { 'User-Agent': UA, Referer: 'https://movie.douban.com/' },
+  const payload = await fetchJson<SearchPayload>(`${SEARCH}?q=${encodeURIComponent(name)}`, {
+    header: { 'User-Agent': UA, Referer: 'https://m.douban.com/' },
     timeout: 10
   })
-  const rows = Array.isArray(list) ? list.filter((x) => x.type === 'celebrity' && x.id) : []
+  const rows = (payload.subjects?.items ?? []).filter(
+    (x) => x.layout === 'person' && x.target?.id
+  )
   if (!rows.length) return null
 
-  const exact = rows.find((x) => String(x.title ?? '').trim() === name)
+  const exact = rows.find((x) => String(x.target?.title ?? '').trim() === name)
   const pick = exact ?? rows[0]
+  const personage = await fetchJson<PersonagePayload>(`${PERSONAGE}/${pick.target?.id}`, {
+    header: { 'User-Agent': UA, Referer: 'https://m.douban.com/' },
+    timeout: 10
+  })
+  const id = String(personage.celebrity_id ?? '').trim()
+  if (!/^\d+$/.test(id)) return null
+
   return {
-    id: String(pick.id),
-    name: String(pick.title ?? name),
-    enName: String(pick.sub_title ?? ''),
-    // suggest 给的是小图，换成大图（同一张，路径里的 m 换成 l）
-    avatar: String(pick.img ?? '').replace('/personage/m/', '/personage/l/')
+    id,
+    name: String(personage.title ?? pick.target?.title ?? name),
+    enName: String(personage.latin_title ?? pick.target?.latin_title ?? ''),
+    avatar: String(personage.avatar ?? pick.target?.cover?.large?.url ?? '')
   }
 }
 
