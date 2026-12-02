@@ -1,6 +1,7 @@
 import Artplayer from 'artplayer'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import type { DownloadTask } from '@shared/types'
 import { EmptyState } from '@/components/EmptyState'
 import { AiSummary } from '@/components/AiSummary'
 import { ExternalPlayerButton } from '@/components/ExternalPlayerButton'
@@ -49,6 +50,9 @@ export function Player(): JSX.Element {
   const [episodeSort, setEpisodeSort] = useState<'default' | 'asc' | 'desc'>('default')
   /** 本集播完自动播放下一集（按当前排序结果） */
   const [autoNext, setAutoNext] = useState(true)
+  /** 下载进度：null 表示本页没有在下载 */
+  const [download, setDownload] = useState<DownloadTask | null>(null)
+  const downloadIdRef = useRef('')
 
   const detail = details[detailKey(siteKey, vodId)]
   const site = sites.find((s) => s.key === siteKey)
@@ -232,6 +236,81 @@ export function Player(): JSX.Element {
       notify((err as Error).message, 'danger')
     }
   }, [episode, notify])
+
+  // 监听本页发起的下载任务：任务在主进程里跑，离开播放页也会继续
+  useEffect(() => {
+    const off = window.api.download.onProgress((task) => {
+      if (task.id !== downloadIdRef.current) return
+      setDownload(task)
+      if (task.status === 'done') {
+        notify(
+          `下载完成：${task.savePath}${task.removedAds ? `（已过滤 ${task.removedAds} 段广告）` : ''}`,
+          'success'
+        )
+        downloadIdRef.current = ''
+      } else if (task.status === 'error') {
+        notify(`下载失败：${task.error ?? '未知错误'}`, 'danger')
+      }
+    })
+    return () => off()
+  }, [notify])
+
+  /**
+   * 下载当前集。
+   *
+   * 网页分享地址先走一次解析换成直链；m3u8 由主进程下载、解密、过滤广告，
+   * 最后用系统自带的 avconvert 封装成 MP4。任务会进入下载列表，可暂停续传。
+   */
+  const startEpisodeDownload = useCallback(async (): Promise<void> => {
+    if (!episode || !detail) return
+    if (downloadIdRef.current) {
+      const id = downloadIdRef.current
+      downloadIdRef.current = ''
+      setDownload(null)
+      await window.api.download.cancel(id)
+      notify('已取消下载')
+      return
+    }
+    setHint('')
+    try {
+      let target = episode.url
+      if (!isDirectMedia(target)) {
+        const r = await window.api.parse.resolve(target)
+        if (!r.ok) {
+          notify(`下载失败：${r.error ?? '这条线路不是直链，无法下载'}`, 'danger')
+          return
+        }
+        target = r.url
+      }
+      const id =
+        typeof crypto.randomUUID === 'function'
+          ? crypto.randomUUID()
+          : `${Date.now()}-${Math.random().toString(36).slice(2)}`
+      // 先记下 id，再发起任务：主进程可能在 IPC 返回前就推送进度 / 完成事件
+      downloadIdRef.current = id
+      const res = await window.api.download.start({
+        id,
+        url: target,
+        title: `${detail.vod_name} ${episode.name}`.trim(),
+        referer
+      })
+      if (res.canceled) {
+        downloadIdRef.current = ''
+        return
+      }
+      if (res.error) {
+        downloadIdRef.current = ''
+        notify(`下载失败：${res.error}`, 'danger')
+        return
+      }
+      if (res.task) {
+        setDownload(res.task)
+        notify('已加入下载，进度可在左侧「下载」查看', 'success')
+      }
+    } catch (err) {
+      notify(`下载失败：${(err as Error).message}`, 'danger')
+    }
+  }, [episode, detail, referer, notify])
 
   /**
    * 同一部影片的全部片源，用来在播放页直接换源。
@@ -456,6 +535,15 @@ export function Player(): JSX.Element {
             <button
               type="button"
               className="btn btn-sm"
+              title="下载当前集；会自动过滤广告并封装成 MP4，可在左侧「下载」里暂停续传"
+              onClick={() => void startEpisodeDownload()}
+            >
+              <Icon name={download?.status === 'downloading' ? 'close' : 'download'} size={13} />
+              {download?.status === 'downloading' ? `取消 ${download.percent}%` : '下载'}
+            </button>
+            <button
+              type="button"
+              className="btn btn-sm"
               onClick={() => {
                 void navigator.clipboard.writeText(episode.url).then(
                   () => setHint('地址已复制到剪贴板'),
@@ -481,6 +569,15 @@ export function Player(): JSX.Element {
           ) : null}
 
           {hint ? <div className="banner banner-info">{hint}</div> : null}
+
+          {download && download.status !== 'done' ? (
+            <div className="banner banner-info">
+              <span className="spin" />{' '}
+              {download.status === 'paused' ? '已暂停' : '正在下载'}：
+              {download.message ?? `${download.percent}%`}
+              {download.status === 'downloading' ? ` · ${download.percent}%` : ''}
+            </div>
+          ) : null}
 
           <button
             type="button"

@@ -5,6 +5,7 @@ import type {
   CategoryBucket,
   CategoryPage,
   ConfigSource,
+  DownloadTask,
   FavoriteItem,
   HistoryGroup,
   HistoryItem,
@@ -388,6 +389,9 @@ interface AppState {
   /** 这一轮启动有没有拉过首页内容位（Home.tsx 用它决定要不要自动触发） */
   homeLoaded: boolean
 
+  /** 下载任务（主进程持久化，两个窗口共享同一份事件推送） */
+  downloads: DownloadTask[]
+
   init: () => Promise<void>
   refreshSources: () => Promise<void>
   refreshSites: () => Promise<void>
@@ -408,6 +412,9 @@ interface AppState {
   browseMore: () => Promise<void>
   clearBrowse: () => void
   loadLive: (force?: boolean) => Promise<void>
+  loadDownloads: () => Promise<void>
+  upsertDownload: (task: DownloadTask) => void
+  dropDownload: (id: string) => void
   loadLibrary: () => Promise<void>
   toggleFavorite: (vod: FavoriteInput) => Promise<void>
   removeFavorite: (key: string) => Promise<void>
@@ -451,14 +458,17 @@ export const useApp = create<AppState>((set, get) => ({
   homeLoading: false,
   homeLoaded: false,
 
+  downloads: [],
+
   async init() {
-    const [info, settings, sources, sites, presets, library] = await Promise.all([
+    const [info, settings, sources, sites, presets, library, downloads] = await Promise.all([
       window.api.info(),
       window.api.settings.get(),
       window.api.sources.list(),
       window.api.sites.list(),
       window.api.sources.presets(),
-      window.api.library.get()
+      window.api.library.get(),
+      window.api.download.list()
     ])
     set({
       info,
@@ -468,6 +478,7 @@ export const useApp = create<AppState>((set, get) => ({
       presets,
       favorites: library.favorites,
       history: library.history,
+      downloads,
       ready: true
     })
     applyTheme(settings)
@@ -727,6 +738,26 @@ export const useApp = create<AppState>((set, get) => ({
     browseRunId++
     browsePrefetch = null
     set({ browse: emptyBrowse() })
+  },
+
+  async loadDownloads() {
+    try {
+      set({ downloads: await window.api.download.list() })
+    } catch {
+      /* 下载列表读不到不影响主流程 */
+    }
+  },
+
+  upsertDownload(task) {
+    set((s) => {
+      const next = [task, ...s.downloads.filter((d) => d.id !== task.id)]
+      next.sort((a, b) => b.createdAt - a.createdAt)
+      return { downloads: next }
+    })
+  },
+
+  dropDownload(id) {
+    set((s) => ({ downloads: s.downloads.filter((d) => d.id !== id) }))
   },
 
   async loadLive(force = false) {

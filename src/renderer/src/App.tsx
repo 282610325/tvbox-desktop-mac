@@ -15,6 +15,7 @@ import { Player } from '@/pages/Player'
 import { LiveWindow } from '@/pages/LiveWindow'
 import { Live } from '@/pages/Live'
 import { Library } from '@/pages/Library'
+import { Downloads } from '@/pages/Downloads'
 import { Sites } from '@/pages/Sites'
 import { Settings } from '@/pages/Settings'
 import '@/styles/pages.css'
@@ -24,6 +25,8 @@ export default function App(): JSX.Element {
   const init = useApp((s) => s.init)
   const sources = useApp((s) => s.sources)
   const syncSettings = useApp((s) => s.syncSettings)
+  const upsertDownload = useApp((s) => s.upsertDownload)
+  const dropDownload = useApp((s) => s.dropDownload)
 
   useEffect(() => {
     void init()
@@ -31,6 +34,16 @@ export default function App(): JSX.Element {
 
   // 主窗口和播放器窗口各自一份 store：任何一边改了设置，另一边跟着刷新
   useEffect(() => window.api.settings.onChange(syncSettings), [syncSettings])
+
+  // 下载任务的进度 / 删除事件在所有窗口同步，侧边栏角标和下载页共用同一份数据
+  useEffect(() => {
+    const offProgress = window.api.download.onProgress(upsertDownload)
+    const offRemoved = window.api.download.onRemoved(dropDownload)
+    return () => {
+      offProgress()
+      offRemoved()
+    }
+  }, [upsertDownload, dropDownload])
 
   if (!ready) {
     return (
@@ -68,6 +81,7 @@ export default function App(): JSX.Element {
             <Route path="/play/:siteKey/:vodId/:lineIndex/:epIndex" element={<PlayRedirect />} />
             <Route path="/live" element={<Live />} />
             <Route path="/library" element={<Library />} />
+            <Route path="/downloads" element={<Downloads />} />
             <Route path="/sites" element={<Sites />} />
             <Route path="/settings" element={<Settings />} />
             <Route path="*" element={noSources ? <FirstRun /> : <Home />} />

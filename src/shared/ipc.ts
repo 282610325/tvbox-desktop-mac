@@ -78,6 +78,20 @@ export const IPC = {
   parseRemove: 'parse:remove',
   parseResetStats: 'parse:reset-stats',
 
+  /** 下载任务：创建 / 列表 / 暂停 / 继续 / 取消 / 删除 / 打开 */
+  downloadStart: 'download:start',
+  downloadList: 'download:list',
+  downloadPause: 'download:pause',
+  downloadResume: 'download:resume',
+  downloadCancel: 'download:cancel',
+  downloadRemove: 'download:remove',
+  downloadReveal: 'download:reveal',
+  downloadOpen: 'download:open',
+  /** 主进程 → 渲染进程：任务有更新（进度 / 状态） */
+  downloadProgress: 'download:progress',
+  /** 主进程 → 渲染进程：任务被删除 */
+  downloadRemoved: 'download:removed',
+
   /** 首页内容位。force=true 时忽略缓存重新拉一遍 */
   homeSections: 'home:sections',
 

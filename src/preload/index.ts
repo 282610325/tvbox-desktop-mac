@@ -13,6 +13,9 @@ import type {
   CelebrityWork,
   ConfigSource,
   SourcePresetInfo,
+  DownloadRequest,
+  DownloadResult,
+  DownloadTask,
   FavoriteItem,
   HistoryItem,
   HomeSection,
@@ -197,6 +200,34 @@ const api = {
     }): Promise<ParseInfo[]> => ipcRenderer.invoke(IPC.parseAdd, input),
     remove: (url: string): Promise<ParseInfo[]> => ipcRenderer.invoke(IPC.parseRemove, url),
     resetStats: (): Promise<ParseInfo[]> => ipcRenderer.invoke(IPC.parseResetStats)
+  },
+
+  download: {
+    /** 创建下载任务（会弹保存对话框），立即返回任务，进度通过 onProgress 推送 */
+    start: (req: DownloadRequest): Promise<DownloadResult> =>
+      ipcRenderer.invoke(IPC.downloadStart, req),
+    list: (): Promise<DownloadTask[]> => ipcRenderer.invoke(IPC.downloadList),
+    pause: (id: string): Promise<void> => ipcRenderer.invoke(IPC.downloadPause, id),
+    resume: (id: string): Promise<DownloadTask | null> =>
+      ipcRenderer.invoke(IPC.downloadResume, id),
+    cancel: (id: string): Promise<void> => ipcRenderer.invoke(IPC.downloadCancel, id),
+    remove: (id: string): Promise<void> => ipcRenderer.invoke(IPC.downloadRemove, id),
+    reveal: (id: string): Promise<void> => ipcRenderer.invoke(IPC.downloadReveal, id),
+    open: (id: string): Promise<void> => ipcRenderer.invoke(IPC.downloadOpen, id),
+    onProgress: (cb: (task: DownloadTask) => void): (() => void) => {
+      const listener = (_e: unknown, task: DownloadTask): void => cb(task)
+      ipcRenderer.on(IPC.downloadProgress, listener)
+      return () => {
+        ipcRenderer.removeListener(IPC.downloadProgress, listener)
+      }
+    },
+    onRemoved: (cb: (id: string) => void): (() => void) => {
+      const listener = (_e: unknown, id: string): void => cb(id)
+      ipcRenderer.on(IPC.downloadRemoved, listener)
+      return () => {
+        ipcRenderer.removeListener(IPC.downloadRemoved, listener)
+      }
+    }
   },
 
   ai: {

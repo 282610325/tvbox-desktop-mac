@@ -518,6 +518,60 @@ export interface LivePlayTarget {
   lineIndex: number
 }
 
+/** 发起一次视频下载 */
+export interface DownloadRequest {
+  /** 可选：渲染进程生成的 id；不传由主进程生成 */
+  id?: string
+  /** 已经解析过的直链（m3u8 / mp4） */
+  url: string
+  /** 保存文件名用的标题，例如「庆余年 第01集」 */
+  title: string
+  /** 播放时使用的 Referer，部分 CDN 校验 */
+  referer?: string
+}
+
+export type DownloadStatus = 'downloading' | 'paused' | 'done' | 'error' | 'canceled'
+
+/** 一条下载任务。主进程持久化，侧边栏和下载页共用 */
+export interface DownloadTask {
+  id: string
+  title: string
+  /** 解析后的直链 */
+  url: string
+  referer?: string
+  /** 最终保存路径（m3u8 会封装成 mp4） */
+  savePath: string
+  /** hls = 分片下载后封装；file = 直链文件流式保存 */
+  kind: 'hls' | 'file'
+  status: DownloadStatus
+  /** 0 - 100 */
+  percent: number
+  /** 已写入字节数 */
+  received: number
+  /** 文件总字节数，未知为 0 */
+  totalBytes: number
+  /** 已完成分片数（file 类型为 0） */
+  doneSegments: number
+  /** 总分片数（file 类型为 0） */
+  totalSegments: number
+  /** 已过滤的广告分片数 */
+  removedAds: number
+  error?: string
+  /** 当前阶段的说明，例如「正在封装 MP4…」 */
+  message?: string
+  createdAt: number
+  updatedAt: number
+}
+
+/** 发起下载的返回 */
+export interface DownloadResult {
+  /** 创建成功的任务 */
+  task?: DownloadTask
+  /** 用户取消了保存对话框 */
+  canceled?: boolean
+  error?: string
+}
+
 export interface SearchOptions {
   /** 限定站点 key，不传则搜索全部可用站点 */
   sites?: string[]

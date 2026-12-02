@@ -2041,3 +2041,95 @@
   aspect-ratio: auto;
   margin-top: var(--gap-s);
 }
+
+/* ---------- 下载页 ---------- */
+.dl-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.dl-row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel);
+}
+
+.dl-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.dl-title {
+  font-weight: 600;
+  margin-bottom: 4px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dl-sub {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.dl-status.downloading {
+  color: var(--accent);
+}
+.dl-status.done {
+  color: var(--success);
+}
+.dl-status.error {
+  color: var(--danger);
+}
+.dl-status.paused,
+.dl-status.canceled {
+  color: var(--text-3);
+}
+
+.dl-bar {
+  height: 5px;
+  border-radius: 99px;
+  background: var(--line);
+  overflow: hidden;
+}
+
+.dl-bar-fill {
+  display: block;
+  height: 100%;
+  border-radius: 99px;
+  background: var(--accent);
+  transition: width 0.3s ease;
+}
+.dl-bar-fill.bad {
+  background: var(--danger);
+}
+
+.dl-error {
+  margin-top: 6px;
+  color: var(--danger);
+  font-size: 12px;
+}
+
+.dl-message,
+.dl-path {
+  margin-top: 6px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dl-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 auto;
+}

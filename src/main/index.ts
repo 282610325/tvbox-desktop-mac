@@ -16,6 +16,16 @@ import type {
   SearchResponse
 } from '@shared/types'
 import { getVodDetail } from './services/detail'
+import {
+  cancelDownload,
+  listDownloads,
+  openDownload,
+  pauseDownload,
+  removeDownload,
+  resumeDownload,
+  revealDownload,
+  startDownload
+} from './services/download'
 import { summarizeEpisode, summarizeEpisodeVisual } from './services/ai'
 import { browseCategory, clearCategoryCache, listCategories } from './services/category'
 import { clearHomeCache, listHomeSections } from './services/home'
@@ -476,6 +486,15 @@ function registerIpc(): void {
   )
   ipcMain.handle(IPC.parseRemove, (_e, url: string) => removeParse(url))
   ipcMain.handle(IPC.parseResetStats, () => resetParseStats())
+
+  ipcMain.handle(IPC.downloadStart, (_e, req) => startDownload(req))
+  ipcMain.handle(IPC.downloadList, () => listDownloads())
+  ipcMain.handle(IPC.downloadPause, (_e, id: string) => pauseDownload(id))
+  ipcMain.handle(IPC.downloadResume, (_e, id: string) => resumeDownload(id))
+  ipcMain.handle(IPC.downloadCancel, (_e, id: string) => cancelDownload(id))
+  ipcMain.handle(IPC.downloadRemove, (_e, id: string) => removeDownload(id))
+  ipcMain.handle(IPC.downloadReveal, (_e, id: string) => revealDownload(id))
+  ipcMain.handle(IPC.downloadOpen, (_e, id: string) => openDownload(id))
 
   ipcMain.handle(IPC.homeSections, (_e, force?: boolean) => listHomeSections(force === true))
 

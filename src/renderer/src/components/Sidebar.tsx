@@ -13,15 +13,20 @@ export function Sidebar(): JSX.Element {
   const collapsed = useApp((s) => s.settings?.sidebarCollapsed ?? false)
   const sites = useApp((s) => s.sites)
   const sources = useApp((s) => s.sources)
+  const downloads = useApp((s) => s.downloads)
   const updateSettings = useApp((s) => s.updateSettings)
 
   const enabledSites = sites.filter((s) => s.enabled && !s.unsupported).length
+  const activeDownloads = downloads.filter(
+    (d) => d.status === 'downloading' || d.status === 'paused'
+  ).length
 
   const nav: NavDef[] = [
     { to: '/', label: '首页', icon: 'home' },
     { to: '/search', label: '分类浏览', icon: 'grid' },
     { to: '/live', label: '电视直播', icon: 'live' },
     { to: '/library', label: '收藏与历史', icon: 'star' },
+    { to: '/downloads', label: '下载', icon: 'download', count: activeDownloads || undefined },
     { to: '/sites', label: '影视源', icon: 'layers', count: enabledSites },
     { to: '/settings', label: '设置', icon: 'settings', count: sources.length || undefined }
   ]
