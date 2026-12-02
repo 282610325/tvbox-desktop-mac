@@ -40,6 +40,13 @@ export function absolutize(base: string, uri: string): string {
   }
 }
 
+/** `#EXTINF:4.171,` → 4.171（冒号位置不能写死，部分清单是 `#EXTINF:4.171,title`） */
+function parseExtinfDuration(line: string): number {
+  const at = line.indexOf(':')
+  if (at < 0) return 0
+  return Number.parseFloat(line.slice(at + 1)) || 0
+}
+
 export function isAdUri(url: string): boolean {
   try {
     const parsed = new URL(url)
@@ -96,7 +103,7 @@ export function parseMediaPlaylist(
       continue
     }
     if (line.startsWith('#EXTINF')) {
-      duration = Number.parseFloat(line.slice(7)) || 0
+      duration = parseExtinfDuration(line)
       continue
     }
     if (line.startsWith('#')) continue
@@ -146,11 +153,66 @@ function rewriteUriAttributes(line: string, base: string, wrap: (url: string) =>
 }
 
 /**
+ * 识别「前贴广告块」的结束时间。
+ *
+ * 很多采集站把广告直接拼在正片前面，没有 CUE 标记、文件名也是随机串，
+ * 只能靠 `#EXT-X-DISCONTINUITY` 分段和时长特征判断：
+ *   · 清单开头就是 DISCONTINUITY；
+ *   · 第一段时长在 1–8 分钟之间（典型前贴广告）；
+ *   · 广告后面常跟一段 < 45 秒的台标 / 预告，一起跳过。
+ * 不满足这些特征就返回 0，宁可少跳也不误伤正片。
+ */
+function leadingAdEnd(lines: string[]): number {
+  let initialDisc = false
+  let started = false
+  let time = 0
+  let duration = 0
+  let periodStart = 0
+  const periods: Array<{ start: number; end: number }> = []
+
+  for (const raw of lines) {
+    const line = raw.trim()
+    if (!line) continue
+    if (line.startsWith('#EXT-X-DISCONTINUITY')) {
+      if (!started) {
+        initialDisc = true
+      } else {
+        periods.push({ start: periodStart, end: time })
+        periodStart = time
+      }
+      continue
+    }
+    if (line.startsWith('#EXTINF')) {
+      duration = parseExtinfDuration(line)
+      continue
+    }
+    if (line.startsWith('#')) continue
+    time += duration
+    duration = 0
+    started = true
+  }
+  if (started) periods.push({ start: periodStart, end: time })
+  if (!initialDisc || periods.length < 2) return 0
+
+  const firstDur = periods[0].end - periods[0].start
+  if (firstDur < 60 || firstDur > 480) return 0
+
+  let cut = periods[0].end
+  for (let i = 1; i < periods.length; i += 1) {
+    const dur = periods[i].end - periods[i].start
+    if (dur > 45) break
+    cut = periods[i].end
+  }
+  return cut
+}
+
+/**
  * 改写播放列表并去掉广告分片。
  *
  * 主列表（多码率）只改写 URI，具体的广告过滤在每一路子清单里做；
  * 媒体列表按 EXT-X-CUE-OUT/IN 和广告分片规则丢弃片段，同时丢掉它们前面的
- * EXTINF / KEY 等标签，避免清单结构错位。
+ * EXTINF / KEY 等标签，避免清单结构错位。开头整块拼接的广告则按
+ * DISCONTINUITY 分段的时长特征识别（见 leadingAdEnd）。
  *
  * `wrap` 负责把上游地址换成中转地址（播放器请求时由中转补 Referer / UA）。
  * 全部片段都被判成广告时返回原文，避免播放器拿到空清单。
@@ -183,6 +245,10 @@ export function rewritePlaylist(
   let inAdBreak = false
   let ads = 0
   let kept = 0
+  /** 前贴广告块的结束时间（秒），0 表示没识别出来 */
+  const cut = leadingAdEnd(lines)
+  let time = 0
+  let duration = 0
 
   const flush = (): void => {
     for (const tag of pending) out.push(rewriteUriAttributes(tag, base, wrap))
@@ -201,6 +267,9 @@ export function rewritePlaylist(
       continue
     }
     if (line.startsWith('#')) {
+      if (line.startsWith('#EXTINF')) {
+        duration = parseExtinfDuration(line)
+      }
       // 分片级标签跟着分片走；全局标签直接输出
       if (
         /^#EXTINF/i.test(line) ||
@@ -214,7 +283,9 @@ export function rewritePlaylist(
     }
 
     const url = absolutize(base, line)
-    if (inAdBreak || isAdUri(url)) {
+    time += duration
+    duration = 0
+    if (inAdBreak || isAdUri(url) || (cut > 0 && time <= cut + 0.01)) {
       ads += 1
       pending = []
       continue
