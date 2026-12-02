@@ -50,6 +50,8 @@ export const IPC = {
   panLogin: 'pan:login',
   panLogout: 'pan:logout',
   panSetCookie: 'pan:set-cookie',
+  /** 打开网盘网页版（应用内窗口） */
+  panOpenWeb: 'pan:open-web',
   /** 网盘分享：列目录 / 换直链 */
   panList: 'pan:list',
   panResolve: 'pan:resolve',

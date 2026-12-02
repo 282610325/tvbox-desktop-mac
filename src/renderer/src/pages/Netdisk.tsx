@@ -113,6 +113,15 @@ export function Netdisk(): JSX.Element {
     }
   }
 
+  /** 在应用内打开网盘网页版（复用登录态），用来清理空间 / 管理文件 */
+  const openWeb = async (p: PanProvider): Promise<void> => {
+    try {
+      await window.api.pan.openWeb(p)
+    } catch (err) {
+      notify(errorText(err), 'danger')
+    }
+  }
+
   const saveCookie = async (): Promise<void> => {
     if (!advanced) return
     try {
@@ -274,6 +283,14 @@ export function Netdisk(): JSX.Element {
                       登录
                     </button>
                   )}
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-ghost"
+                    title="在应用内打开网盘网页版，可直接清理空间、管理文件"
+                    onClick={() => void openWeb(p.key)}
+                  >
+                    <Icon name="external" size={13} /> 网页版
+                  </button>
                   <button
                     type="button"
                     className="btn btn-sm btn-ghost"

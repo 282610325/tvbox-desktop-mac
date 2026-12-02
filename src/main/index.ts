@@ -48,7 +48,14 @@ import {
 import { ensureReachableProxy } from './services/proxy'
 import { probeQuality } from './services/quality'
 import { scan4kSources } from './services/fourK'
-import { getPanCookie, loginPan, logoutPan, panStatus, setPanCookie } from './services/pan/netdisk'
+import {
+  getPanCookie,
+  loginPan,
+  logoutPan,
+  openPanWeb,
+  panStatus,
+  setPanCookie
+} from './services/pan/netdisk'
 import { listQuark, resolveQuark } from './services/pan/quark'
 import { list115, resolve115 } from './services/pan/p115'
 import { detectPlayers, openInPlayer } from './services/player'
@@ -508,6 +515,10 @@ function registerIpc(): void {
   ipcMain.handle(IPC.panLogout, (_e, provider: PanProvider) => {
     if (!isPanProvider(provider)) throw new Error('未知的网盘类型')
     return logoutPan(provider)
+  })
+  ipcMain.handle(IPC.panOpenWeb, (_e, provider: PanProvider) => {
+    if (!isPanProvider(provider)) throw new Error('未知的网盘类型')
+    return openPanWeb(provider, mainWindow)
   })
   ipcMain.handle(IPC.panSetCookie, (_e, provider: PanProvider, cookie: string) => {
     if (!isPanProvider(provider)) throw new Error('未知的网盘类型')

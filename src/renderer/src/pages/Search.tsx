@@ -5,6 +5,7 @@ import { Poster } from '@/components/Poster'
 import { VodCard } from '@/components/VodCard'
 import { Icon } from '@/components/icons'
 import { mergeResults, useApp } from '@/store/useApp'
+import type { MergedVod } from '@/store/useApp'
 import { normalizeName } from '@/utils/normalize'
 import type { CategoryBucket, Celebrity, CelebrityWork } from '@shared/types'
 
@@ -34,6 +35,8 @@ export function Search(): JSX.Element {
 
   const wdParam = params.get('wd') ?? ''
   const [siteFilter, setSiteFilter] = useState<string | null>(null)
+  /** 只显示网盘里的蓝光原盘 / REMUX 结果 */
+  const [onlyDisc, setOnlyDisc] = useState(false)
   /** 已经发起过的关键词，避免 URL 变化重复触发 */
   const lastRun = useRef('')
   /** 搜索词恰好是一个演员名时，这里放他的作品墙 */
@@ -143,6 +146,11 @@ export function Search(): JSX.Element {
     }
   }, [categories])
 
+  // 换关键词就收起「只看原盘」，免得新搜索一片空白
+  useEffect(() => {
+    setOnlyDisc(false)
+  }, [wdParam])
+
   // 从「搜索结果」切回「分类目录」时把上一次的搜索结果收掉
   const hadWd = useRef('')
   useEffect(() => {
@@ -156,6 +164,12 @@ export function Search(): JSX.Element {
 
   const isBrowsing = !wdParam
   const source = isBrowsing ? browse.results : search.results
+  /**
+   * 登录过网盘才会有「网盘资源」源，这时才提供 4K 原盘入口。
+   * 这个虚拟源只出现在搜索结果里，不会进站点列表，所以两处都要看。
+   */
+  const hasPan =
+    usable.some((s) => s.key === 'pansou') || source.some((r) => r.siteKey === 'pansou')
 
   // 分类浏览翻页时把「已经上屏的顺序」交给合并函数，否则新一页里和前面同名的条目
   // 会让那一组多出一个源、按源数排序时整块跳到最前面，看起来就是「一翻页全部刷新」。
@@ -200,7 +214,13 @@ export function Search(): JSX.Element {
     }
   }, [merged, orderKey, browse.page])
 
-  const visible = siteFilter ? merged.filter((v) => v.allSiteKeys.includes(siteFilter)) : merged
+  /** 合并后的条目里，只要有任一来源是原盘 / REMUX 就算 */
+  const isDisc = (vod: MergedVod): boolean =>
+    [vod, ...vod.alternatives].some((item) => /原盘/.test(item.vod_remarks ?? ''))
+  const discCount = merged.filter(isDisc).length
+
+  const visible = (siteFilter ? merged.filter((v) => v.allSiteKeys.includes(siteFilter)) : merged)
+    .filter((v) => !onlyDisc || isDisc(v))
 
   /** 作品墙当前展示的集合：展平全部之后用补齐的那一份 */
   const workList = allWorks ?? celebrity?.works ?? []
@@ -304,6 +324,16 @@ export function Search(): JSX.Element {
           {!isBrowsing || browse.bucket ? (
             <button type="button" className="btn btn-sm" onClick={clearResults}>
               清空结果
+            </button>
+          ) : null}
+          {hasPan ? (
+            <button
+              type="button"
+              className="chip"
+              title="在网盘资源里找 4K 蓝光原盘 / REMUX 分享（单部通常 50GB 以上）"
+              onClick={() => setParams({ wd: '4K原盘' })}
+            >
+              <Icon name="layers" size={13} /> 4K原盘
             </button>
           ) : null}
           <button
@@ -417,6 +447,17 @@ export function Search(): JSX.Element {
             全部站点
             <span className="chip-count">{merged.length}</span>
           </button>
+          {discCount ? (
+            <button
+              type="button"
+              className={`chip ${onlyDisc ? 'active' : ''}`}
+              title="只看网盘里的蓝光原盘 / REMUX 分享"
+              onClick={() => setOnlyDisc((v) => !v)}
+            >
+              <Icon name="layers" size={13} /> 原盘
+              <span className="chip-count">{discCount}</span>
+            </button>
+          ) : null}
           {source.map((r) => (
             <button
               key={r.siteKey}

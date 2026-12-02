@@ -25,6 +25,20 @@ const LOGIN_URL: Record<PanProvider, string> = {
   '115': 'https://115.com/?ct=login&ac=qr'
 }
 
+/** 网页版：用来清理空间、删除转存文件、查看剩余容量 */
+const WEB_URL: Record<PanProvider, string> = {
+  quark: 'https://pan.quark.cn/',
+  '115': 'https://115.com/?tab=file'
+}
+
+const WEB_PARTITION: Record<PanProvider, string> = {
+  quark: 'persist:panweb-quark',
+  '115': 'persist:panweb-115'
+}
+
+/** 网页版窗口按网盘复用，重复点只把已有窗口提到前面 */
+const webWindows = new Map<PanProvider, BrowserWindow>()
+
 const PROVIDER_NAME: Record<PanProvider, string> = {
   quark: '夸克网盘',
   '115': '115 网盘'
@@ -230,6 +244,93 @@ export async function loginPan(
   })
 }
 
+/** 把本地保存的凭证写进网页版分区，手动填 Cookie 的用户也能直接进已登录页面 */
+async function hydrateWebCookies(provider: PanProvider): Promise<void> {
+  const cookie = await getPanCookie(provider).catch(() => '')
+  if (!cookie) return
+  const ses = session.fromPartition(WEB_PARTITION[provider])
+  const domain = provider === 'quark' ? '.quark.cn' : '.115.com'
+  const url = provider === 'quark' ? 'https://pan.quark.cn/' : 'https://115.com/'
+  const pairs: Array<{ name: string; value: string }> = []
+  for (const part of cookie.split(';')) {
+    const at = part.indexOf('=')
+    if (at <= 0) continue
+    const name = part.slice(0, at).trim()
+    const value = part.slice(at + 1).trim()
+    if (name) pairs.push({ name, value })
+  }
+  await Promise.all(
+    pairs.map(({ name, value }) =>
+      ses.cookies
+        .set({ url, name, value, domain, path: '/', secure: true, sameSite: 'unspecified' })
+        .catch(() => undefined)
+    )
+  )
+}
+
+/**
+ * 打开网盘网页版：应用内窗口，不跳系统浏览器。
+ * 用固定的持久分区，并把本地凭证写进去，打开就是已登录状态，
+ * 方便清空间、删转存文件、看剩余容量。
+ */
+export async function openPanWeb(
+  provider: PanProvider,
+  parent: BrowserWindow | null
+): Promise<void> {
+  if (!PROVIDERS.includes(provider)) throw new Error('未知的网盘类型')
+  const existing = webWindows.get(provider)
+  if (existing && !existing.isDestroyed()) {
+    existing.show()
+    existing.focus()
+    return
+  }
+
+  await hydrateWebCookies(provider)
+
+  const ses = session.fromPartition(WEB_PARTITION[provider])
+  ses.setUserAgent(DEFAULT_UA, 'zh-CN,zh;q=0.9')
+
+  const win = new BrowserWindow({
+    width: 1180,
+    height: 820,
+    parent: parent ?? undefined,
+    show: true,
+    title: `${PROVIDER_NAME[provider]} 网页版`,
+    autoHideMenuBar: true,
+    backgroundColor: '#ffffff',
+    webPreferences: {
+      partition: WEB_PARTITION[provider],
+      sandbox: true,
+      contextIsolation: true,
+      nodeIntegration: false
+    }
+  })
+  win.setMenuBarVisibility(false)
+  webWindows.set(provider, win)
+
+  // 网页版自己也会刷新 __puus 之类的会话 Cookie；不同步回本地凭证的话，
+  // 之后播放用的旧值会被 CDN 判 412。登录态还在时才回写。
+  const sync = async (): Promise<void> => {
+    try {
+      const all = await ses.cookies.get({})
+      const picked = all.filter((c) => cookieDomainOk(provider, c.domain ?? ''))
+      if (picked.length && hasLoginCookie(provider, picked)) {
+        await saveAccount(provider, picked.map((c) => `${c.name}=${c.value}`).join('; '))
+      }
+    } catch {
+      // 读不到就跳过，下一次再同步
+    }
+  }
+  const syncTimer = setInterval(() => void sync(), 5000)
+  win.webContents.on('did-stop-loading', () => void sync())
+
+  win.on('closed', () => {
+    clearInterval(syncTimer)
+    webWindows.delete(provider)
+  })
+  void win.loadURL(WEB_URL[provider])
+}
+
 export async function logoutPan(provider: PanProvider): Promise<PanAccountStatus[]> {
   const accounts = await loadAccounts()
   delete accounts[provider]
@@ -238,6 +339,13 @@ export async function logoutPan(provider: PanProvider): Promise<PanAccountStatus
   clearDynamicHeaders()
   const ses = session.fromPartition(`persist:panlogin-${provider}`)
   await ses.clearStorageData({ storages: ['cookies', 'localstorage'] }).catch(() => undefined)
+  // 网页版也一起退出，避免删了凭证窗口里还登着
+  const web = webWindows.get(provider)
+  if (web && !web.isDestroyed()) web.close()
+  await session
+    .fromPartition(WEB_PARTITION[provider])
+    .clearStorageData({ storages: ['cookies', 'localstorage'] })
+    .catch(() => undefined)
   return panStatus()
 }
 

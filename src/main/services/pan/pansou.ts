@@ -95,11 +95,25 @@ export function decodePanEpisode(raw: string): PanEpisodePayload {
   }
 }
 
+/** 蓝光原盘 / REMUX 识别：这类分享单部常在 50GB 以上，清晰度就是片源上限 */
+export function isOriginalDisc(note: string): boolean {
+  return /remux|原盘|uhd\s*blu-?ray|bdmv|blu-?ray\s*iso/i.test(note)
+}
+
+/** 备注里的体积：兼容 51.3GB / 106.63G / 1.2TB 这几种写法 */
+function sizeGbOf(note: string): number {
+  const tb = note.match(/(\d+(?:\.\d+)?)\s*TB(?![A-Za-z])/i)
+  if (tb) return Number(tb[1]) * 1024
+  const gb = note.match(/(\d+(?:\.\d+)?)\s*G(?:B)?(?![A-Za-z])/i)
+  return gb ? Number(gb[1]) : 0
+}
+
 /** 备注里的清晰度 / 体积，用来在卡片上做标记 */
 function remarkOf(note: string, provider: PanProvider): string {
   const quality = /2160|4K|UHD/i.test(note) ? '4K' : /1080/i.test(note) ? '1080P' : ''
-  const size = (note.match(/\d+(?:\.\d+)?\s*(?:GB|TB|MB)/i) ?? [])[0] ?? ''
-  return [provider === '115' ? '115' : '夸克', quality, size].filter(Boolean).join(' · ')
+  const size = (note.match(/\d+(?:\.\d+)?\s*(?:TB|GB|G|MB)(?![A-Za-z])/i) ?? [])[0] ?? ''
+  const disc = isOriginalDisc(note) ? '原盘' : ''
+  return [provider === '115' ? '115' : '夸克', disc, quality, size].filter(Boolean).join(' · ')
 }
 
 function inferType(note: string): string {
@@ -140,11 +154,13 @@ export function cleanPanTitle(note: string): string {
 
 function scoreOf(note: string): number {
   let score = 0
+  // 原盘 / REMUX 排最前：这才是真正的 4K 画质上限
+  if (isOriginalDisc(note)) score += 300
   if (/2160|4K|UHD/i.test(note)) score += 100
   if (/1080/i.test(note)) score += 30
   if (/全集|全\d+集|合集/i.test(note)) score += 20
-  const size = Number((note.match(/(\d+(?:\.\d+)?)\s*GB/i) ?? [])[1] ?? 0)
-  score += Math.min(size, 200) / 10
+  const size = sizeGbOf(note)
+  score += Math.min(size, 300) / 10
   return score
 }
 

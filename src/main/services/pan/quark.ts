@@ -202,25 +202,91 @@ interface QuarkDownload {
   hls?: boolean
 }
 
-async function waitTask(cookie: string, taskId: string): Promise<void> {
+async function waitTask(cookie: string, taskId: string): Promise<string[]> {
   for (let i = 0; i < 60; i += 1) {
     await new Promise((resolve) => setTimeout(resolve, 1000))
-    const data = await qRequest<{ status?: number; message?: string }>('/task', cookie, {
+    const data = await qRequest<{
+      status?: number
+      message?: string
+      save_as?: { save_as_select_top_fids?: string[] }
+    }>('/task', cookie, {
       uc_param_str: '',
       task_id: taskId,
       retry_index: String(i)
     })
     const status = Number(data.status ?? -1)
-    if (status === 2) return
-    if (status === 3) throw new Error(data.message || '转存到自己网盘失败，可能空间不足')
+    if (status === 2) return data.save_as?.save_as_select_top_fids ?? []
+    if (status === 3) {
+      const message = String(data.message ?? '')
+      // 转存任务阶段也会报 capacity limit：空间或转存配额不够，不是片源坏了
+      if (/capacity\s*limit|空间不足|空间已满/i.test(message)) {
+        throw new Error(
+          '夸克网盘空间不足或转存配额已满。请先到「网盘 → 网页版」清理空间；4K 原盘建议改用 115 分享'
+        )
+      }
+      throw new Error(message || '转存到自己网盘失败，可能空间不足')
+    }
   }
   throw new Error('转存任务超时，请稍后重试')
 }
 
+const TEMP_DIR_NAME = 'TVBox 临时'
+
+interface QuarkFileItem {
+  fid?: string
+  file_name?: string
+  dir?: boolean
+}
+
+/** 转存专用目录：所有临时副本放这里，换集时清旧的，不往根目录堆 */
+async function ensureTempDir(cookie: string): Promise<string | null> {
+  try {
+    const root = await qRequest<{ list?: QuarkFileItem[] }>('/file/sort', cookie, {
+      uc_param_str: '',
+      pdir_fid: '0',
+      _page: '1',
+      _size: '200',
+      _sort: 'file_type:asc,file_name:asc',
+      _fetch_total: '0'
+    })
+    const hit = (root.list ?? []).find((f) => f.dir && f.file_name === TEMP_DIR_NAME)
+    if (hit?.fid) return hit.fid
+    const created = await qRequest<{ fid?: string }>(
+      '/file',
+      cookie,
+      { uc_param_str: '' },
+      { pdir_fid: '0', file_name: TEMP_DIR_NAME, dir_path: '', dir: true }
+    )
+    return String(created.fid ?? '') || null
+  } catch {
+    // 建不了目录就退回根目录，不影响播放
+    return null
+  }
+}
+
+/** 只清理临时目录里的旧副本，不碰用户自己的文件 */
+async function cleanTempDir(cookie: string, dirFid: string, keepFid?: string): Promise<void> {
+  const listing = await qRequest<{ list?: QuarkFileItem[] }>('/file/sort', cookie, {
+    uc_param_str: '',
+    pdir_fid: dirFid,
+    _page: '1',
+    _size: '200',
+    _sort: 'file_type:asc,updated_at:desc',
+    _fetch_total: '0'
+  })
+  const fids = (listing.list ?? [])
+    .map((f) => String(f.fid ?? ''))
+    .filter((fid) => fid && fid !== keepFid)
+  if (!fids.length) return
+  await qRequest('/file/delete', cookie, { uc_param_str: '' }, { filelist: fids })
+}
+
 /**
  * 夸克的分享直链接口在 2026 年已经对大多数分享返回 404，只能先转存到自己网盘，
- * 再从个人网盘的 /file/download 取链。这里做的是「按文件名在根目录找刚保存的文件」，
- * 之前已经转存过的同名文件也能直接复用。
+ * 再从个人网盘的 /file/download 取链。
+ *
+ * 转存会占用户网盘空间，所以统一放进「TVBox 临时」目录：换集播放时清掉上一份，
+ * 只保留当前正在看的文件；拿不到临时目录时才退回根目录。
  */
 async function saveAndDownload(
   cookie: string,
@@ -232,6 +298,9 @@ async function saveAndDownload(
   const token = tokenCache.get(`${session.pwdId}:${fileId}`)
   if (!token) throw new Error('缺少分享文件令牌，请重新打开详情页再播放')
 
+  const tempDir = await ensureTempDir(cookie)
+  const destFid = tempDir ?? '0'
+
   const saved = await qRequest<{ task_id?: string }>(
     '/share/sharepage/save',
     cookie,
@@ -239,7 +308,7 @@ async function saveAndDownload(
     {
       fid_list: [fileId],
       fid_token_list: [token],
-      to_pdir_fid: '0',
+      to_pdir_fid: destFid,
       pwd_id: session.pwdId,
       stoken: session.stoken,
       pdir_fid: '0',
@@ -248,29 +317,43 @@ async function saveAndDownload(
       scene: 'link'
     }
   ).catch((err: Error) => {
+    // 转存要占自己网盘的空间；原盘动辄几十上百 GB，免费账号经常直接满
+    if (/capacity\s*limit|空间不足|空间已满/i.test(err.message)) {
+      throw new Error(
+        '夸克网盘空间不足或转存配额已满。请先到「网盘 → 网页版」清理空间；4K 原盘建议改用 115 分享'
+      )
+    }
     throw new Error(`转存到自己网盘失败：${err.message}`)
   })
   const taskId = String(saved.task_id ?? '')
-  if (taskId) await waitTask(cookie, taskId)
+  const savedFids = taskId ? await waitTask(cookie, taskId) : []
 
   const listing = await qRequest<{
-    list?: Array<{ fid?: string; file_name?: string }>
+    list?: Array<QuarkFileItem>
   }>('/file/sort', cookie, {
     uc_param_str: '',
-    pdir_fid: '0',
+    pdir_fid: destFid,
     _page: '1',
     _size: '200',
-    _sort: 'created_at:desc',
+    _sort: 'file_type:asc,updated_at:desc',
     _fetch_total: '0'
   })
 
   const files = listing.list ?? []
   const base = fileName.replace(/^.*\s\/\s/, '').replace(/\.[^.]+$/, '')
   const target =
+    (savedFids.length ? files.find((f) => f.fid === savedFids[0]) : undefined) ??
     files.find((f) => f.file_name === fileName) ??
     files.find((f) => f.file_name && base && (f.file_name.includes(base) || base.includes(f.file_name))) ??
     null
-  if (!target?.fid) throw new Error('转存成功，但没能在网盘根目录找到这个文件')
+  if (!target?.fid) {
+    throw new Error(`转存成功，但没能在网盘${tempDir ? '临时目录' : '根目录'}找到这个文件`)
+  }
+
+  // 播放路径换集后旧副本就没用了，清掉避免越攒越多；下载中的文件不能动
+  if (tempDir && mode !== 'download') {
+    void cleanTempDir(cookie, tempDir, target.fid).catch(() => undefined)
+  }
 
   let downloadError: Error | null = null
   try {

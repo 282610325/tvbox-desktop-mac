@@ -146,6 +146,9 @@ const api = {
       ipcRenderer.invoke(IPC.panLogout, provider),
     setCookie: (provider: PanProvider, cookie: string): Promise<PanAccountStatus[]> =>
       ipcRenderer.invoke(IPC.panSetCookie, provider, cookie),
+    /** 打开应用内网盘网页版，用来清理空间 / 管理文件 */
+    openWeb: (provider: PanProvider): Promise<void> =>
+      ipcRenderer.invoke(IPC.panOpenWeb, provider),
     list: (req: PanListRequest): Promise<PanListResult> => ipcRenderer.invoke(IPC.panList, req),
     resolve: (req: PanResolveRequest): Promise<PanResolved> =>
       ipcRenderer.invoke(IPC.panResolve, req)
