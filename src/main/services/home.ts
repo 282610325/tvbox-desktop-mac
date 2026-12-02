@@ -2,6 +2,7 @@ import type { HomeSection, Site } from '@shared/types'
 import { asArray, buildCmsBrowseUrl, buildCmsUrl, isCmsOk } from './cms'
 import { fetchText, parseLooseJson } from './http'
 import { cmsItemToVod } from './search'
+import { isAdultVod } from './contentFilter'
 import { getSettings } from './settings'
 import { getSites, resolveHeader } from './sites'
 import { getParsed, listSources } from './sources'
@@ -139,6 +140,7 @@ async function loadSection(plan: Plan): Promise<HomeSection> {
     const items = asArray<Record<string, unknown>>((payload as Record<string, unknown>)?.list)
       .slice(0, LIMIT)
       .map((item) => cmsItemToVod(item, plan.site))
+      .filter((v) => !isAdultVod(v))
     if (!items.length) return { ...base, items: [], error: '这一个内容位没有返回数据' }
     return { ...base, items }
   } catch (err) {

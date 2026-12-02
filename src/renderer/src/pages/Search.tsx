@@ -8,6 +8,14 @@ import { mergeResults, useApp } from '@/store/useApp'
 import { normalizeName } from '@/utils/normalize'
 import type { CategoryBucket, Celebrity, CelebrityWork } from '@shared/types'
 
+/**
+ * 影人查询的会话级缓存。
+ *
+ * 搜索页是路由组件，从详情页返回时会重新挂载。没有缓存的话每次返回都要
+ * 重新问一次豆瓣，演员作品墙会空一下再出来，看起来就是「列表刷新了」。
+ */
+const celebrityCache = new Map<string, Celebrity | null>()
+
 export function Search(): JSX.Element {
   const [params, setParams] = useSearchParams()
   const sites = useApp((s) => s.sites)
@@ -55,12 +63,20 @@ export function Search(): JSX.Element {
       setCelebrityLoading(false)
       return
     }
+    // 已经查过这个名字就直接用缓存，不再每次返回都打一次豆瓣
+    const cached = celebrityCache.get(wdParam)
+    if (cached !== undefined) {
+      setCelebrity(cached)
+      setCelebrityLoading(false)
+      return
+    }
     let alive = true
     setCelebrity(null)
     setCelebrityLoading(true)
     void window.api.celebrity
       .lookup(wdParam)
       .then((result) => {
+        celebrityCache.set(wdParam, result)
         if (alive) setCelebrity(result)
       })
       .catch(() => {
@@ -78,10 +94,16 @@ export function Search(): JSX.Element {
   useEffect(() => {
     if (!wdParam || !usable.length) return
     if (lastRun.current === wdParam) return
+    // store 里已经有这个关键词的结果（从详情页返回时）就直接复用，
+    // 不再重跑一轮搜索，否则列表会闪一下、还要等所有站点重新响应。
+    if (search.wd === wdParam && (search.running || search.results.length)) {
+      lastRun.current = wdParam
+      return
+    }
     lastRun.current = wdParam
     setSiteFilter(null)
     void runSearch(wdParam)
-  }, [wdParam, usable.length, runSearch])
+  }, [wdParam, usable.length, runSearch, search.wd, search.running, search.results.length])
 
   // 目录是懒加载的：第一次进没有关键词的页面时拉一次，之后复用
   useEffect(() => {

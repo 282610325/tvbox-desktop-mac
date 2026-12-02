@@ -1,6 +1,7 @@
 import * as cheerio from 'cheerio'
 import type { SearchOptions, SearchResponse, Site, SiteSearchResult, Vod } from '@shared/types'
-import { asArray, buildCmsUrl, isCmsOk } from './cms'
+import { asArray, buildCmsUrl, isCmsOk, isXmlApi, parseCmsXml } from './cms'
+import { isAdultVod } from './contentFilter'
 import { fetchText, parseLooseJson } from './http'
 import { absolutize, extract } from './htmlRules'
 import { getSettings } from './settings'
@@ -43,10 +44,17 @@ async function searchCms(site: Site, wd: string, limit: number, timeout: number)
   // 搜索用 ac=detail：MacCMS V10 的 detail 同时支持 wd 关键词，且一次就带回
   // vod_play_url，省掉一次详情请求。只有配置作者在模板里写了 {ac} 时，才按
   // TVBox 惯例填 videolist（部分老版本 CMS 只认这个写法）。
-  const ac = /\{ac\}/i.test(site.api) ? 'videolist' : 'detail'
+  const xml = isXmlApi(site.api)
+  const ac = !xml && /\{ac\}/i.test(site.api) ? 'videolist' : 'detail'
   const url = buildCmsUrl(site, { ac, wd, pg: 1 })
   const header = await resolveHeader(site, url)
   const text = await fetchText(url, { header, timeout })
+  if (xml) {
+    return parseCmsXml(text)
+      .slice(0, limit)
+      .map((item) => cmsItemToVod(item, site))
+      .filter((v) => v.vod_name && v.vod_id)
+  }
   const payload = parseLooseJson<Record<string, unknown>>(text)
   if (!isCmsOk(payload)) {
     throw new Error(`接口返回异常：${String(payload?.msg ?? 'code 非成功')}`)
@@ -111,13 +119,15 @@ export async function searchSite(
   try {
     const timeout = site.timeout ?? (await getSettings()).timeout
     let list: Vod[]
-    if (site.type === 3 || site.type === 4) {
+    if (site.type === 0 || site.type === 3 || site.type === 4) {
       list = await searchCms(site, wd, limit, timeout)
     } else if (site.type === 1) {
       list = await searchHtml(site, wd, limit, timeout)
     } else {
       return fail(site, site.unsupported ?? '该类型暂不支持搜索')
     }
+    // 成人条目即使来自普通采集站也不展示，避免点进去还能播
+    list = list.filter((v) => !isAdultVod(v))
     const ms = Date.now() - start
     return {
       siteKey: site.key,

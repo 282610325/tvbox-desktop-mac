@@ -3,6 +3,7 @@ import type { LiveGroupEntry, LiveResult, LiveSourceStat, ParsedConfig } from '@
 import { isHttpUrl } from '@shared/liveUrl'
 import { getSettings } from './settings'
 import { fetchText } from './http'
+import { isAdultVod } from './contentFilter'
 import { getParsed, listSources } from './sources'
 
 /**
@@ -145,6 +146,8 @@ function mergeChannels(raw: Array<RawChannel & { source: string }>): LiveGroupEn
   const byName = new Map<string, LiveGroupEntry['channels'][number]>()
 
   for (const ch of raw) {
+    // 成人频道不进入频道表，避免误点播放
+    if (isAdultVod({ vod_name: `${ch.group} ${ch.name}` })) continue
     const key = ch.name
     const hit = byName.get(key)
     if (hit) {

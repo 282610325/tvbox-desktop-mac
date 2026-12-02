@@ -20,9 +20,15 @@ const NAME = 'site-blacklist'
 
 type BlockedMap = Record<string, BlockedHost>
 
-/** 这些失败说明源本身有问题，值得拉黑 */
+/**
+ * 这些失败说明「连不上」，才值得拉黑。
+ *
+ * 只认连接层面的错误：HTTP 4xx/5xx、接口返回空列表、返回 HTML 等都可能是
+ * 临时风控或测试请求姿势不对 —— 用户实测这类站点搜索还能正常用，直接拉黑
+ * 会把可用源藏起来，所以这些情况只在界面上显示失败原因，不进黑名单。
+ */
 const BLOCKING_FAILURES =
-  /超时|timeout|HTTP [45]\d\d|ECONNREFUSED|ENOTFOUND|ECONNRESET|EAI_AGAIN|fetch failed|network|返回异常|未返回数据|内容过短|没有匹配到节点|无法请求/i
+  /超时|timeout|ECONNREFUSED|ENOTFOUND|ECONNRESET|EAI_AGAIN|EHOSTUNREACH|ENETUNREACH|ECONNABORTED|UND_ERR|fetch failed|网络请求失败|SSL|证书/i
 
 async function readMap(): Promise<BlockedMap> {
   const data = await readStore<BlockedMap>(NAME, {})
@@ -45,8 +51,21 @@ export async function listBlocked(): Promise<BlockedHost[]> {
   return Object.values(map).sort((a, b) => b.at - a.at)
 }
 
+/**
+ * 真正参与「加载时跳过」的 host。
+ *
+ * 历史版本把「接口连通但没返回数据」「HTTP 403」这类失败也拉黑了，
+ * 但很多站只是测试姿势不对或临时风控，搜索其实还能用。这里按当前规则
+ * 重新过滤一遍，旧记录里不属于连接失败的自动恢复显示（记录本身留着，
+ * 用户可以在界面上手动清掉）。
+ */
 export async function blockedHosts(): Promise<Set<string>> {
-  return new Set(Object.keys(await readMap()))
+  const map = await readMap()
+  return new Set(
+    Object.values(map)
+      .filter((item) => BLOCKING_FAILURES.test(item.reason ?? ''))
+      .map((item) => item.host)
+  )
 }
 
 /** 测试失败时调用。只处理网络/接口层面的失败，前置校验（Spider、未配置）不记 */

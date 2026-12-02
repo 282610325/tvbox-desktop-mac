@@ -2,7 +2,8 @@ import * as cheerio from 'cheerio'
 import type { Cheerio } from 'cheerio'
 import type { AnyNode } from 'domhandler'
 import type { Episode, Line, Site, Vod, VodDetail } from '@shared/types'
-import { asArray, buildCmsUrl, isCmsOk } from './cms'
+import { asArray, buildCmsUrl, isCmsOk, isXmlApi, parseCmsXml } from './cms'
+import { isAdultVod } from './contentFilter'
 import { fetchText, parseLooseJson } from './http'
 import { cmsItemToVod } from './search'
 import { extract, selectAll } from './htmlRules'
@@ -45,14 +46,21 @@ async function detailCms(site: Site, vodId: string): Promise<VodDetail> {
   const url = buildCmsUrl(site, { ac: 'detail', ids: vodId })
   const header = await resolveHeader(site, url)
   const text = await fetchText(url, { header, timeout })
-  const payload = parseLooseJson<Record<string, unknown>>(text)
-  if (!isCmsOk(payload)) {
-    throw new Error(`接口返回异常：${String(payload?.msg ?? 'code 非成功')}`)
+  const xml = isXmlApi(site.api)
+  let raw: Record<string, unknown> | undefined
+  if (xml) {
+    raw = parseCmsXml(text)[0]
+  } else {
+    const payload = parseLooseJson<Record<string, unknown>>(text)
+    if (!isCmsOk(payload)) {
+      throw new Error(`接口返回异常：${String(payload?.msg ?? 'code 非成功')}`)
+    }
+    raw = asArray<Record<string, unknown>>(payload.list)[0]
   }
-  const raw = asArray<Record<string, unknown>>(payload.list)[0]
   if (!raw) throw new Error('接口没有返回该影片的详情')
 
   const base = cmsItemToVod(raw, site)
+  if (isAdultVod(base)) throw new Error('成人内容已被禁止播放')
   const s = (v: unknown): string => (v === undefined || v === null ? '' : String(v))
   return {
     ...base,
@@ -123,6 +131,7 @@ async function detailHtml(site: Site, vodId: string): Promise<VodDetail> {
   if (!name && !lines.length) {
     throw new Error('详情页没有解析出内容，规则可能已失效')
   }
+  if (isAdultVod({ vod_name: name })) throw new Error('成人内容已被禁止播放')
 
   const placeholder: Vod = {
     vod_id: vodId,
@@ -148,7 +157,7 @@ export async function getVodDetail(siteKey: string, vodId: string): Promise<VodD
   if (site.unsupported) throw new Error(site.unsupported)
   if (!vodId) throw new Error('缺少影片 id')
 
-  if (site.type === 3 || site.type === 4) return detailCms(site, vodId)
+  if (site.type === 0 || site.type === 3 || site.type === 4) return detailCms(site, vodId)
   if (site.type === 1) return detailHtml(site, vodId)
   throw new Error(site.unsupported ?? '该类型暂不支持获取详情')
 }

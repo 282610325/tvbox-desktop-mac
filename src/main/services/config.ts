@@ -10,6 +10,8 @@ import type {
   SiteType
 } from '@shared/types'
 import { fetchJson } from './http'
+import { looksLikeCmsApi } from './cms'
+import { isAdultSite } from './contentFilter'
 
 /**
  * 配置解析层：同时吃 TVBox 兼容方言与本项目简洁方言。
@@ -56,12 +58,24 @@ function normalizeApi(raw: string): string {
 }
 
 function normalizeType(raw: unknown, api: string, rules?: HtmlRules): SiteType {
+  const resolved = resolveType(raw, api, rules)
+  // 标准 TVBox 配置用 type=1 表示 JSON 采集站（本项目内部这个值是「网页规则」）。
+  // 没有手写规则、api 又明显是采集接口时，按 CMS 处理，避免整份公开配置导入后不可用。
+  if (resolved === 1 && !rules && looksLikeCmsApi(api)) return 3
+  return resolved
+}
+
+function resolveType(raw: unknown, api: string, rules?: HtmlRules): SiteType {
   if (typeof raw === 'number' && [0, 1, 2, 3, 4].includes(raw)) return raw as SiteType
   if (typeof raw === 'string') {
     const key = raw.trim().toLowerCase()
     if (key) {
       const mapped = STRING_TYPE_MAP[key]
-      if (mapped !== undefined) return mapped
+      if (mapped !== undefined) {
+        // 'json' 映射到 4；如果 api 是标准采集接口，优先按 CMS 处理
+        if (mapped === 4 && looksLikeCmsApi(api)) return 3
+        return mapped
+      }
       const asNum = Number(key)
       if (Number.isInteger(asNum) && asNum >= 0 && asNum <= 4) return asNum as SiteType
       // 配置里明确写了类型但我们不认识：如实标成「未知」，
@@ -159,12 +173,28 @@ export function normalizeSite(input: unknown, ctx: SiteNormalizeContext): Site |
   if (!Object.keys(site.header ?? {}).length) delete site.header
 
   // 桌面端不支持的能力，显式标注原因，UI 上灰显而不是静默丢弃
-  // csp_ 开头的是 TVBox 的 Spider 类别名（需要配套 jar/dex），同样跑不了
-  if (!site.api || /^csp_/i.test(site.api) || /^(proxy|assets|file|clan|to):/i.test(site.api)) {
+  // 成人源优先判掉：名字或接口命中就直接禁用，不参与搜索、首页和测试
+  if (isAdultSite(site)) {
+    site.unsupported = '成人内容源，已自动禁用'
+    site.searchable = false
+    site.quickSearch = false
+  } else if (
+    !site.api ||
+    /^csp_/i.test(site.api) ||
+    /\.(js|py)(\?|$)/i.test(site.api) ||
+    /drpy/i.test(site.api) ||
+    /^(proxy|assets|file|clan|to):/i.test(site.api)
+  ) {
     site.unsupported = '该站点依赖内置 Spider 或本地资源，桌面端无法直接请求'
     site.searchable = false
     site.quickSearch = false
-  } else if (type === 0) {
+  } else if (!/^https?:\/\//i.test(site.api)) {
+    // 裸的类别名（如 py_cctv）或无法识别的协议，桌面端没有对应的运行时
+    site.unsupported = '接口地址不是可请求的 http(s) 地址，桌面端无法使用'
+    site.searchable = false
+    site.quickSearch = false
+  } else if (type === 0 && !looksLikeCmsApi(site.api)) {
+    // 标准 TVBox 的 type=0 多数是 XML 采集接口；认不出采集特征的才当成需要 Spider
     site.unsupported = '需要配套 Spider（jar/dex），桌面端无法运行'
     site.searchable = false
     site.quickSearch = false
@@ -280,5 +310,123 @@ export async function loadConfigSource(
   } else {
     json = await fetchJson(source.url, { timeout })
   }
+  if (json && typeof json === 'object' && Array.isArray((json as Record<string, unknown>).storeHouse)) {
+    return loadMultiRepo(json as Record<string, unknown>, source, timeout)
+  }
   return parseConfig(json, { sourceId: source.id, sourceName: source.name, defaults: { timeout } })
+}
+
+/* ---------- 多仓配置（storeHouse） ---------- */
+
+interface StoreRepo {
+  name: string
+  url: string
+}
+
+/** 有限并发地跑一段异步任务，多仓几十个地址时不至于一次性全打出去 */
+async function mapLimit<T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
+  const out = new Array<R>(items.length)
+  let cursor = 0
+  const worker = async (): Promise<void> => {
+    for (;;) {
+      const idx = cursor++
+      if (idx >= items.length) return
+      out[idx] = await fn(items[idx])
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker))
+  return out
+}
+
+/**
+ * 多仓配置：顶层是 `storeHouse: [{ sourceName, sourceUrl }]`，每个地址是
+ * 一份独立的普通配置。这里把它们逐个拉下来合并成一份，站点、直播、解析都并在一起，
+ * 这样后续的解析 / 搜索逻辑完全不用改。
+ *
+ * 拉不动的仓库直接跳过（公开仓库失效很常见），notice 里给出成功数量。
+ * 以 .m3u / .txt 结尾的条目本身就是直播清单，直接作为直播源收进来。
+ * 嵌套的多仓不再继续展开，避免循环。
+ */
+async function loadMultiRepo(
+  raw: Record<string, unknown>,
+  source: Pick<ConfigSource, 'id' | 'name'>,
+  timeout: number
+): Promise<ParsedConfig> {
+  const entries = Array.isArray(raw.storeHouse) ? (raw.storeHouse as unknown[]) : []
+  const repos: StoreRepo[] = []
+  const seen = new Set<string>()
+  for (const item of entries) {
+    if (!item || typeof item !== 'object') continue
+    const row = item as Record<string, unknown>
+    const url = String(row.sourceUrl ?? '').trim()
+    if (!/^https?:\/\//i.test(url) || seen.has(url)) continue
+    seen.add(url)
+    repos.push({ name: String(row.sourceName ?? '').trim() || url, url })
+  }
+
+  const perTimeout = Math.max(6, Math.min(timeout, 10))
+  const results = await mapLimit(repos, 6, async (repo) => {
+    // 直播清单不需要请求，直接交给 normalizeLives
+    if (/\.(m3u8?|txt)(\?|$)/i.test(repo.url)) {
+      return { repo, raw: { lives: [{ name: repo.name, type: 0, url: repo.url }] } }
+    }
+    try {
+      const json = await fetchJson<Record<string, unknown>>(repo.url, { timeout: perTimeout })
+      if (!json || typeof json !== 'object' || Array.isArray(json)) return null
+      // 嵌套多仓不展开
+      if (Array.isArray(json.storeHouse)) return null
+      return { repo, raw: json }
+    } catch {
+      return null
+    }
+  })
+
+  const sites: unknown[] = []
+  const lives: unknown[] = []
+  const parses: unknown[] = []
+  const headers: unknown[] = []
+  const liveSeen = new Set<string>()
+  const parseSeen = new Set<string>()
+  let ok = 0
+
+  for (const item of results) {
+    if (!item) continue
+    const cfg = item.raw as Record<string, unknown>
+    const hasContent =
+      Array.isArray(cfg.sites) || Array.isArray(cfg.lives) || Array.isArray(cfg.parses)
+    if (!hasContent) continue
+    ok++
+    if (Array.isArray(cfg.sites)) sites.push(...cfg.sites)
+    if (Array.isArray(cfg.lives)) {
+      for (const live of cfg.lives) {
+        const url = typeof live === 'string' ? live : String((live as any)?.url ?? '')
+        if (!url || liveSeen.has(url)) continue
+        liveSeen.add(url)
+        lives.push(live)
+      }
+    }
+    if (Array.isArray(cfg.parses)) {
+      for (const parse of cfg.parses) {
+        const url = String((parse as any)?.url ?? '')
+        if (!url || parseSeen.has(url)) continue
+        parseSeen.add(url)
+        parses.push(parse)
+      }
+    }
+    if (Array.isArray(cfg.headers)) headers.push(...cfg.headers)
+  }
+
+  const merged: Record<string, unknown> = {
+    name: source.name,
+    notice: `多仓配置：共 ${repos.length} 个仓库，成功加载 ${ok} 个`,
+    sites,
+    lives,
+    parses,
+    headers
+  }
+  return parseConfig(merged, {
+    sourceId: source.id,
+    sourceName: source.name,
+    defaults: { timeout }
+  })
 }

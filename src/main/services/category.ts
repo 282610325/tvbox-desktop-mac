@@ -2,6 +2,7 @@ import type { CategoryBucket, CategoryPage, CategorySiteIds, CategorySub, Site, 
 import { buildCmsBrowseUrl, buildCmsUrl, asArray, isCmsOk } from './cms'
 import { fetchText, parseLooseJson } from './http'
 import { cmsItemToVod } from './search'
+import { isAdultVod } from './contentFilter'
 import { getSettings } from './settings'
 import { getSites, resolveHeader } from './sites'
 
@@ -350,7 +351,10 @@ async function browseSite(
     }
     const body = payload as Record<string, unknown>
     const raw = asArray<Record<string, unknown>>(body.list)
-    const list = raw.slice(0, limit).map((item) => cmsItemToVod(item, site))
+    const list = raw
+      .slice(0, limit)
+      .map((item) => cmsItemToVod(item, site))
+      .filter((v) => !isAdultVod(v))
     // 多数采集站每页固定 20 条，和我们要的 limit 不一定一致，
     // 所以页数优先读接口自己报的 pagecount，读不到才按「这一页满没满」猜
     const reported = Number(body.pagecount)

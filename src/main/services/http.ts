@@ -69,7 +69,12 @@ export async function request(url: string, options: RequestOptions = {}): Promis
   } catch (err) {
     const e = err as Error
     if (e.name === 'AbortError') throw new Error(`请求超时（${timeoutMs / 1000}s）`)
-    throw new Error(e.message || '网络请求失败')
+    // undici 只给一个笼统的「fetch failed」，把底层 reason 带出来，
+    // 用户至少能看到是 DNS、连接被重置还是证书问题。
+    const cause = (e as Error & { cause?: { code?: string; message?: string } }).cause
+    const code = cause?.code
+    if (code) throw new Error(`网络请求失败（${code}）`)
+    throw new Error(cause?.message || e.message || '网络请求失败')
   } finally {
     clearTimeout(timer)
   }
@@ -100,6 +105,9 @@ export function parseLooseJson<T = unknown>(text: string): T {
   try {
     return JSON.parse(cleaned) as T
   } catch {
+    // 接口返回 HTML 通常意味着域名已停放、被 WAF 拦截或地址写错，
+    // 直接抛 JSON 语法错误（Unexpected token '<'）对用户没有意义。
+    if (/^</.test(cleaned)) throw new Error('接口返回 HTML 页面，可能被拦截或域名已停放')
     // 兜底：截取第一个 { 到最后一个 }
     const start = cleaned.indexOf('{')
     const end = cleaned.lastIndexOf('}')

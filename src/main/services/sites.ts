@@ -1,7 +1,7 @@
 import * as cheerio from 'cheerio'
 import type { Site, TestResult } from '@shared/types'
-import { buildCmsUrl, isCmsOk } from './cms'
-import { fetchText, matchHeaderRules } from './http'
+import { buildCmsUrl, isCmsOk, isXmlApi, parseCmsXml } from './cms'
+import { fetchText, matchHeaderRules, parseLooseJson } from './http'
 import { getSettings } from './settings'
 import { blockedHosts, blockIfDeadly, hostOf, unblockHost } from './siteBlacklist'
 import { getParsed, listSources } from './sources'
@@ -119,6 +119,29 @@ async function failTest(site: Site, message: string, ms = 0): Promise<TestResult
   return { ok: false, ms, message }
 }
 
+/**
+ * 测试请求重试一次。
+ *
+ * 公开采集站经常有偶发的连接重置 / DNS 抖动，一次失败就判死刑会让用户
+ * 看到「测试不通过」但搜索又能用。多试一次能过滤掉大部分瞬时失败。
+ */
+async function fetchTextRetry(
+  url: string,
+  options: { header?: Record<string, string>; timeout: number },
+  tries = 2
+): Promise<string> {
+  let last: unknown
+  for (let i = 0; i < tries; i++) {
+    try {
+      return await fetchText(url, options)
+    } catch (err) {
+      last = err
+      if (i < tries - 1) await new Promise((r) => setTimeout(r, 700))
+    }
+  }
+  throw last
+}
+
 /** 连通性测试：发一次最小请求，能解析出结果就算通 */
 export async function testSite(key: string): Promise<TestResult> {
   const site = await getSite(key)
@@ -134,25 +157,65 @@ export async function testSite(key: string): Promise<TestResult> {
   const start = Date.now()
 
   try {
-    if (site.type === 3 || site.type === 4) {
-      const url = buildCmsUrl(site, { ac: 'detail', pg: 1 })
-      const header = await resolveHeader(site, url)
-      const text = await fetchText(url, { header, timeout })
-      const payload = JSON.parse(text.replace(/^\uFEFF/, '').trim())
-      if (!isCmsOk(payload)) {
-        return failTest(
-          site,
-          `接口返回异常：${(payload as any).msg ?? 'code 非成功'}`,
-          Date.now() - start
-        )
+    if (site.type === 0 || site.type === 3 || site.type === 4) {
+      const xml = isXmlApi(site.api)
+      const ac = !xml && /\{ac\}/i.test(site.api) ? 'videolist' : 'detail'
+      // 测试要和真实使用一致：先用关键词搜一次，再用最新列表兜底。
+      // 有的站只支持其中一种请求姿势，只测一种会把能用的源误判成失效。
+      const probes: Array<{ ac: 'detail' | 'videolist'; wd?: string; pg: number }> = [
+        { ac, wd: '电影', pg: 1 },
+        { ac: 'detail', pg: 1 }
+      ]
+      let lastError = ''
+
+      for (const query of probes) {
+        const url = buildCmsUrl(site, query)
+        const header = await resolveHeader(site, url)
+        // 网络失败在 fetchTextRetry 里已经重试过，换参数也不会变好，直接抛出交给外层捕获
+        const text = await fetchTextRetry(url, { header, timeout })
+
+        if (xml) {
+          const items = parseCmsXml(text)
+          if (!items.length && !/<rss/i.test(text)) {
+            lastError = '接口返回的不是有效 XML'
+            continue
+          }
+          await saveHealth(key, Date.now() - start)
+          await unblockHost(site.api)
+          return {
+            ok: true,
+            ms: Date.now() - start,
+            message: items.length
+              ? `正常，返回 ${items.length} 条`
+              : '接口连通（列表为空，仍可用关键词搜索）',
+            sample: String(items[0]?.vod_name ?? '')
+          }
+        }
+
+        let payload: Record<string, unknown>
+        try {
+          payload = parseLooseJson<Record<string, unknown>>(text)
+        } catch (err) {
+          lastError = (err as Error).message
+          continue
+        }
+        if (!isCmsOk(payload)) {
+          lastError = `接口返回异常：${String((payload as any).msg ?? 'code 非成功')}`
+          continue
+        }
+        const list = (payload as any).list
+        const count = Array.isArray(list) ? list.length : 0
+        await saveHealth(key, Date.now() - start)
+        await unblockHost(site.api)
+        return {
+          ok: true,
+          ms: Date.now() - start,
+          message: count ? `正常，返回 ${count} 条` : '接口连通（列表为空，仍可用关键词搜索）',
+          sample: String((list?.[0] as any)?.vod_name ?? '')
+        }
       }
-      const list = (payload as any).list
-      const count = Array.isArray(list) ? list.length : 0
-      if (!count) return failTest(site, '接口连通但未返回数据', Date.now() - start)
-      const sample = String((list[0] as any)?.vod_name ?? '')
-      await saveHealth(key, Date.now() - start)
-      await unblockHost(site.api)
-      return { ok: true, ms: Date.now() - start, message: `正常，返回 ${count} 条`, sample }
+
+      return failTest(site, lastError || '接口没有返回可解析的数据', Date.now() - start)
     }
 
     if (site.type === 1) {
@@ -165,7 +228,7 @@ export async function testSite(key: string): Promise<TestResult> {
         return { ok: false, ms: 0, message: '网页规则站需要一个 http(s) 地址，当前地址不可请求' }
       }
       const header = await resolveHeader(site, target)
-      const text = await fetchText(target, { header, timeout })
+      const text = await fetchTextRetry(target, { header, timeout })
       const len = text.length
       if (len < 50) return failTest(site, '页面内容过短，可能被拦截', Date.now() - start)
       if (selector) {

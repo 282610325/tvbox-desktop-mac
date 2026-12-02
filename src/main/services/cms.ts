@@ -1,9 +1,64 @@
+import * as cheerio from 'cheerio'
 import type { Site } from '@shared/types'
 
 /**
  * 苹果CMS(MacCMS V10) 接口地址构造。
  * 同时支持「基地址 + 参数」和「模板地址（含 {ac} {wd} {pg} {t} {ids} 占位符）」两种写法。
  */
+
+/**
+ * 标准 TVBox 配置里 type=1 常用来表示 JSON 采集站（api 一般带 provide/vod 或 api.php），
+ * 而本项目内部把 type=1 当网页规则站。导入时用这个判断做一次兼容映射。
+ */
+export function looksLikeCmsApi(api: string): boolean {
+  return /provide\/vod|api\.php|xml\.php|at\/xml/i.test(api ?? '')
+}
+
+/** XML 版采集接口：路径里带 /at/xml、xml.php 或直接以 .xml 结尾 */
+export function isXmlApi(api: string): boolean {
+  return /at\/xml|xml\.php|\.xml(\?|$)/i.test(api ?? '')
+}
+
+/**
+ * 解析 MacCMS 的 XML 返回（标准 TVBox type=0 采集站）。
+ *
+ * 结构是 `<rss><list><video>…</video></list></rss>`，剧集在
+ * `<dl><dd flag="线路名"><![CDATA[名称$地址#名称$地址]]></dd></dl>` 里。
+ * 这里转成和 JSON 接口一致的扁平字段，后面的 Vod / 线路解析可以直接复用。
+ */
+export function parseCmsXml(text: string): Array<Record<string, unknown>> {
+  const $ = cheerio.load(text, { xmlMode: true })
+  const out: Array<Record<string, unknown>> = []
+  $('video').each((_i, el) => {
+    const node = $(el)
+    const pick = (tag: string): string => node.children(tag).first().text().trim()
+    const froms: string[] = []
+    const urls: string[] = []
+    node.find('dd').each((j, dd) => {
+      const item = $(dd)
+      const content = item.text().trim()
+      if (!content) return
+      froms.push((item.attr('flag') ?? '').trim() || `线路${j + 1}`)
+      urls.push(content)
+    })
+    out.push({
+      vod_id: pick('id'),
+      vod_name: pick('name'),
+      vod_pic: pick('pic'),
+      vod_remarks: pick('note'),
+      vod_year: pick('year'),
+      vod_area: pick('area'),
+      vod_actor: pick('actor'),
+      vod_director: pick('director'),
+      type_name: pick('type'),
+      vod_score: pick('score'),
+      vod_content: pick('des'),
+      vod_play_from: froms.join('$$$'),
+      vod_play_url: urls.join('$$$')
+    })
+  })
+  return out
+}
 
 export interface CmsQuery {
   ac?: 'list' | 'detail' | 'videolist'

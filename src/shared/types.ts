@@ -3,7 +3,7 @@
  * 这里的结构同时兼容 TVBox 既有生态与桌面端扩展字段。
  */
 
-/** 站点类型：0=需spider 1=网页/规则 2=自定义 3=苹果CMS 4=CMS变体 */
+/** 站点类型：0=XML采集/需spider 1=网页/规则 2=自定义 3=苹果CMS(JSON) 4=CMS变体 */
 export type SiteType = 0 | 1 | 2 | 3 | 4
 
 export interface Site {
