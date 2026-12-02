@@ -44,8 +44,8 @@ export interface SourcePreset {
 const PUBLIC_CMS: SourcePreset = {
   id: 'public-cms',
   name: '公开可用源（苹果CMS 采集站）',
-  desc: '40 个公开采集接口（2026-12-01 从 GitHub 上近期仍在更新的 TVBox 配置仓库汇总去重后集成），全部是标准苹果CMS v10 的 /api.php/provide/vod。这类源随时可能失效，失效后在「影视源」页点「测试」即可看出来。',
-  siteCount: 40,
+  desc: '39 个公开采集接口（2026-12-01 从 GitHub 上近期仍在更新的 TVBox 配置仓库汇总去重后集成），全部是标准苹果CMS v10 的 /api.php/provide/vod。这类源随时可能失效，失效后在「影视源」页点「测试」即可看出来。',
+  siteCount: 39,
   liveCount: 1,
   config: {
     format: 'tvbox-desktop/1',
@@ -312,13 +312,6 @@ const PUBLIC_CMS: SourcePreset = {
         name: '人人影视',
         type: 'cms',
         api: 'https://www.rrvipw.com/api.php/provide/vod',
-        searchable: 1
-      },
-      {
-        key: 'api155',
-        name: '155 资源',
-        type: 'cms',
-        api: 'https://155api.com/api.php/provide/vod',
         searchable: 1
       },
       {
