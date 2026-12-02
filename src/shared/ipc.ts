@@ -52,6 +52,8 @@ export const IPC = {
   panSetCookie: 'pan:set-cookie',
   /** 打开网盘网页版（应用内窗口） */
   panOpenWeb: 'pan:open-web',
+  /** 在线播放：把 m3u8 换成过滤插片广告的中转地址 */
+  hlsPrepare: 'hls:prepare',
   /** 网盘分享：列目录 / 换直链 */
   panList: 'pan:list',
   panResolve: 'pan:resolve',

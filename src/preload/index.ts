@@ -154,6 +154,12 @@ const api = {
       ipcRenderer.invoke(IPC.panResolve, req)
   },
 
+  /** 在线播放：把 m3u8 换成过滤插片广告的中转地址 */
+  hls: {
+    prepare: (url: string, referer?: string): Promise<string | null> =>
+      ipcRenderer.invoke(IPC.hlsPrepare, url, referer)
+  },
+
   home: {
     /** 首页内容位。force=true 时忽略 10 分钟缓存重新拉 */
     sections: (force = false): Promise<HomeSection[]> =>

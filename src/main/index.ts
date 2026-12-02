@@ -59,6 +59,7 @@ import {
 import { listQuark, resolveQuark } from './services/pan/quark'
 import { list115, resolve115 } from './services/pan/p115'
 import { detectPlayers, openInPlayer } from './services/player'
+import { prepareHlsUrl } from './services/hlsFilter'
 import {
   addParse,
   listParses,
@@ -534,6 +535,10 @@ function registerIpc(): void {
     const cookie = await getPanCookie(req.provider)
     return req.provider === 'quark' ? resolveQuark(cookie, req) : resolve115(cookie, req)
   })
+
+  ipcMain.handle(IPC.hlsPrepare, (_e, url: string, referer?: string) =>
+    prepareHlsUrl(url, referer)
+  )
 
   ipcMain.handle(IPC.liveLoad, (_e, force?: boolean) => loadLive(Boolean(force)))
   ipcMain.handle(IPC.liveResolve, (_e, url: string) => resolveRoomUrl(url))

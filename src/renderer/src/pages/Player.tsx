@@ -188,8 +188,26 @@ export function Player(): JSX.Element {
     }
 
     const boot = async (): Promise<void> => {
+      // HLS 走本机中转，过滤清单里的插片广告；普通 MP4 和网盘中转地址原样播
+      const prepareHls = async (
+        url: string,
+        force: boolean | undefined,
+        ref?: string
+      ): Promise<string> => {
+        if (!force && !isHls(url)) return url
+        if (/^https?:\/\/(127\.0\.0\.1|localhost)[:/]/i.test(url)) return url
+        try {
+          return (await window.api.hls.prepare(url, ref)) ?? url
+        } catch {
+          return url
+        }
+      }
+
       if (isDirectMedia(raw)) {
-        mount(raw)
+        const forceHls = isHls(raw) ? true : undefined
+        const playUrl = await prepareHls(raw, forceHls, referer)
+        if (!alive) return
+        mount(playUrl, undefined, forceHls)
         return
       }
       setResolving(true)
@@ -204,7 +222,10 @@ export function Player(): JSX.Element {
                 ? '这个地址本来就是直链'
                 : `「${r.parseName ?? '解析接口'}」换出了播放地址 · ${r.ms}ms`
           )
-          mount(r.url, r.referer, r.hls)
+          const forceHls = r.hls || /\.m3u8(\?|#|$)/i.test(r.url) ? true : undefined
+          const playUrl = await prepareHls(r.url, forceHls, r.referer ?? referer)
+          if (!alive) return
+          mount(playUrl, r.referer, forceHls)
         } else {
           // 网盘剧集换链失败时直接说清楚原因，不要提示「这条线路不是直链」
           if (/^pan:\/\//i.test(raw)) {

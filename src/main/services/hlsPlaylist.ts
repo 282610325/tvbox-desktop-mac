@@ -133,3 +133,98 @@ export function pickVariant(text: string, base: string): string | null {
   }
   return best?.url ?? null
 }
+
+/** 把标签里的 URI="..."（KEY / MAP / MEDIA / I-FRAME 等）改写成中转地址 */
+function rewriteUriAttributes(line: string, base: string, wrap: (url: string) => string): string {
+  return line.replace(/URI="([^"]+)"/g, (_match, uri: string) => {
+    try {
+      return `URI="${wrap(absolutize(base, uri))}"`
+    } catch {
+      return `URI="${uri}"`
+    }
+  })
+}
+
+/**
+ * 改写播放列表并去掉广告分片。
+ *
+ * 主列表（多码率）只改写 URI，具体的广告过滤在每一路子清单里做；
+ * 媒体列表按 EXT-X-CUE-OUT/IN 和广告分片规则丢弃片段，同时丢掉它们前面的
+ * EXTINF / KEY 等标签，避免清单结构错位。
+ *
+ * `wrap` 负责把上游地址换成中转地址（播放器请求时由中转补 Referer / UA）。
+ * 全部片段都被判成广告时返回原文，避免播放器拿到空清单。
+ */
+export function rewritePlaylist(
+  text: string,
+  base: string,
+  wrap: (url: string) => string
+): { text: string; ads: number } {
+  const lines = text.split(/\r?\n/)
+  const isMaster = lines.some((line) => line.trim().startsWith('#EXT-X-STREAM-INF'))
+
+  if (isMaster) {
+    const out = lines.map((line) => {
+      const trimmed = line.trim()
+      if (!trimmed) return line
+      if (trimmed.startsWith('#')) return rewriteUriAttributes(line, base, wrap)
+      try {
+        return wrap(absolutize(base, trimmed))
+      } catch {
+        return line
+      }
+    })
+    return { text: out.join('\n'), ads: 0 }
+  }
+
+  const out: string[] = []
+  /** 当前分片之前累积的标签：分片被判定成广告时一起丢掉 */
+  let pending: string[] = []
+  let inAdBreak = false
+  let ads = 0
+  let kept = 0
+
+  const flush = (): void => {
+    for (const tag of pending) out.push(rewriteUriAttributes(tag, base, wrap))
+    pending = []
+  }
+
+  for (const raw of lines) {
+    const line = raw.trim()
+    if (!line) continue
+    if (line.startsWith('#EXT-X-CUE-OUT')) {
+      inAdBreak = true
+      continue
+    }
+    if (line.startsWith('#EXT-X-CUE-IN')) {
+      inAdBreak = false
+      continue
+    }
+    if (line.startsWith('#')) {
+      // 分片级标签跟着分片走；全局标签直接输出
+      if (
+        /^#EXTINF/i.test(line) ||
+        /^#EXT-X-(KEY|MAP|SESSION-KEY|BYTERANGE|DISCONTINUITY|PROGRAM-DATE-TIME|GAP)/i.test(line)
+      ) {
+        pending.push(line)
+      } else {
+        out.push(line)
+      }
+      continue
+    }
+
+    const url = absolutize(base, line)
+    if (inAdBreak || isAdUri(url)) {
+      ads += 1
+      pending = []
+      continue
+    }
+    flush()
+    out.push(wrap(url))
+    kept += 1
+  }
+  flush()
+
+  if (!kept) return { text, ads: 0 }
+  return { text: out.join('\n'), ads }
+}
