@@ -35,6 +35,8 @@ const SKIP = /(解说|演员|明星|资讯|新闻|预告|花絮|伦理|福利|�
  * 「电影」里也不能写 `片$`：那会把「综艺片」「动漫片」「纪录片」全吃成电影。
  */
 const BUCKETS: Array<{ name: string; re: RegExp }> = [
+  // 4K 必须排在电影前面：「4K电影」既命中 4K 也命中电影，先命中 4K 才能单独成一个区
+  { name: '4K', re: /4k|2160|uhd/i },
   { name: '电影', re: /电影|影院/ },
   { name: '短剧', re: /短剧|微剧|竖屏/ },
   { name: '纪录片', re: /纪录|记录|纪实/ },
@@ -46,7 +48,7 @@ const BUCKETS: Array<{ name: string; re: RegExp }> = [
 ]
 
 /** 目录里大类的展示顺序 */
-const ORDER = ['电影', '电视剧', '动漫', '综艺', '纪录片', '短剧', '体育', '少儿']
+const ORDER = ['4K', '电影', '电视剧', '动漫', '综艺', '纪录片', '短剧', '体育', '少儿']
 
 /**
  * 叶子名自己也命中某个大类、但它挂在另一个作品大类底下时的例外。
@@ -71,6 +73,15 @@ const LEAF_FOLLOWS_PARENT: Array<{ leaf: RegExp; parent: RegExp; bucket: string 
  * 没命中的就用叶子自己的名字，所以没见过的站点也能正常显示。
  */
 const SUBS: Record<string, Array<{ name: string; re: RegExp }>> = {
+  // 「4K电影」这类分类名本身就带 4K，叶子名归到这里时去掉前缀只留内容类型，
+  // 免得界面出现「4K → 4K电影」这种重复。
+  '4K': [
+    { name: '电影', re: /电影|影片/ },
+    { name: '剧集', re: /剧|电视|连续/ },
+    { name: '动漫', re: /动漫|动画|番剧/ },
+    { name: '综艺', re: /综艺|真人秀/ },
+    { name: '纪录片', re: /纪录|记录|纪实/ }
+  ],
   电影: [
     { name: '动作', re: /动作/ },
     { name: '喜剧', re: /喜剧/ },

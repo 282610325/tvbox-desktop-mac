@@ -40,6 +40,23 @@ export const IPC = {
 
   categoryList: 'category:list',
   categoryBrowse: 'category:browse',
+  /** 实测一条 m3u8 的真实分辨率（master 清单里的 RESOLUTION） */
+  qualityProbe: 'quality:probe',
+  /** 4K 巡检：各站点 4K 分类的首条内容是否真 2160p */
+  qualityScan4k: 'quality:scan-4k',
+
+  /** 网盘账号：状态 / 登录 / 退出 / 手动填凭证 */
+  panStatus: 'pan:status',
+  panLogin: 'pan:login',
+  panLogout: 'pan:logout',
+  panSetCookie: 'pan:set-cookie',
+  /** 网盘分享：列目录 / 换直链 */
+  panList: 'pan:list',
+  panResolve: 'pan:resolve',
+  /** 播放器窗口：直接播一个直链 */
+  playerOpenUrl: 'player:open-url',
+  /** 主进程 → 播放器窗口：切换直链 */
+  playerDirect: 'player:direct',
 
   liveLoad: 'live:load',
   liveResolve: 'live:resolve',

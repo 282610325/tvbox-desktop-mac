@@ -13,16 +13,25 @@ import type {
   CelebrityWork,
   ConfigSource,
   SourcePresetInfo,
+  DirectPlayTarget,
   DownloadRequest,
   DownloadResult,
   DownloadTask,
   FavoriteItem,
+  FourKSourceStatus,
   HistoryItem,
   HomeSection,
   LibrarySnapshot,
   LiveResult,
   LiveResolved,
   LiveHealth,
+  PanAccountStatus,
+  PanListRequest,
+  PanListResult,
+  PanLoginResult,
+  PanProvider,
+  PanResolveRequest,
+  PanResolved,
   PlayerInfo,
   PlayTarget,
   LivePlayTarget,
@@ -34,6 +43,7 @@ import type {
   SearchResponse,
   Site,
   TestResult,
+  VideoQuality,
   VodDetail
 } from '@shared/types'
 
@@ -118,6 +128,29 @@ const api = {
       ipcRenderer.invoke(IPC.categoryBrowse, bucket, sub, page)
   },
 
+  /** 实测清晰度：拿不到（非 m3u8 / 单档清单 / 请求失败）返回 null */
+  quality: {
+    probe: (url: string, referer?: string): Promise<VideoQuality | null> =>
+      ipcRenderer.invoke(IPC.qualityProbe, url, referer),
+    /** 巡检各站 4K 分类（6 小时缓存，force=true 重新跑） */
+    scan4k: (force = false): Promise<FourKSourceStatus[]> =>
+      ipcRenderer.invoke(IPC.qualityScan4k, force)
+  },
+
+  /** 网盘：登录走官方页面，Cookie 只存主进程 */
+  pan: {
+    status: (): Promise<PanAccountStatus[]> => ipcRenderer.invoke(IPC.panStatus),
+    login: (provider: PanProvider): Promise<PanLoginResult> =>
+      ipcRenderer.invoke(IPC.panLogin, provider),
+    logout: (provider: PanProvider): Promise<PanAccountStatus[]> =>
+      ipcRenderer.invoke(IPC.panLogout, provider),
+    setCookie: (provider: PanProvider, cookie: string): Promise<PanAccountStatus[]> =>
+      ipcRenderer.invoke(IPC.panSetCookie, provider, cookie),
+    list: (req: PanListRequest): Promise<PanListResult> => ipcRenderer.invoke(IPC.panList, req),
+    resolve: (req: PanResolveRequest): Promise<PanResolved> =>
+      ipcRenderer.invoke(IPC.panResolve, req)
+  },
+
   home: {
     /** 首页内容位。force=true 时忽略 10 分钟缓存重新拉 */
     sections: (force = false): Promise<HomeSection[]> =>
@@ -161,6 +194,9 @@ const api = {
     /** 打开 / 复用唯一的播放器窗口 */
     openWindow: (target: PlayTarget): Promise<void> =>
       ipcRenderer.invoke(IPC.playerOpenWindow, target),
+    /** 直接播放一个直链（网盘换出来的地址） */
+    openUrl: (target: DirectPlayTarget): Promise<void> =>
+      ipcRenderer.invoke(IPC.playerOpenUrl, target),
     /** 在同一个播放器窗口里播放直播频道 */
     openLive: (target: LivePlayTarget): Promise<void> =>
       ipcRenderer.invoke(IPC.playerOpenLive, target),
@@ -181,6 +217,14 @@ const api = {
       ipcRenderer.on(IPC.playerLive, listener)
       return () => {
         ipcRenderer.removeListener(IPC.playerLive, listener)
+      }
+    },
+    /** 播放器窗口里监听主窗口发来的「切换直链」 */
+    onDirect: (cb: (target: DirectPlayTarget) => void): (() => void) => {
+      const listener = (_e: unknown, target: DirectPlayTarget): void => cb(target)
+      ipcRenderer.on(IPC.playerDirect, listener)
+      return () => {
+        ipcRenderer.removeListener(IPC.playerDirect, listener)
       }
     }
   },

@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
+import type { VideoQuality } from '@shared/types'
 import { EmptyState } from '@/components/EmptyState'
 import { Poster } from '@/components/Poster'
 import { Icon } from '@/components/icons'
 import { detailKey, findSourceGroup, libraryKey, toFavoriteInput, useApp } from '@/store/useApp'
-import { pickPlayableLine } from '@/utils/media'
+import { isDirectMedia, pickPlayableLine } from '@/utils/media'
 
 /** 从列表页/收藏/历史里先凑出来的一份「已知信息」，用来把详情页的头几秒填满 */
 interface PreviewInfo {
@@ -50,6 +51,8 @@ export function Detail(): JSX.Element {
   const [lineIndex, setLineIndex] = useState(0)
   const [descOpen, setDescOpen] = useState(false)
   const [reversed, setReversed] = useState(false)
+  /** 当前线路首集的实测分辨率；拿不到就是 null，不显示 */
+  const [quality, setQuality] = useState<VideoQuality | null>(null)
 
   /**
    * 点进来的那张卡上其实已经有片名、海报、备注了 —— 先拿它把详情页画出来。
@@ -109,6 +112,38 @@ export function Detail(): JSX.Element {
     () => (line ? (reversed ? [...line.episodes].reverse() : line.episodes) : []),
     [line, reversed]
   )
+
+  /** 播放时用的 Referer，和播放页保持一致；部分 CDN 缺了会 403 */
+  const referer = useMemo(() => {
+    const api = site?.api ?? ''
+    if (!/^https?:\/\//i.test(api)) return undefined
+    try {
+      return `${new URL(api).origin}/`
+    } catch {
+      return undefined
+    }
+  }, [site?.api])
+
+  /**
+   * 探一下当前线路首集的真实分辨率。
+   * 片名里的「4K」不作数：实测有一半是 1080p 冒充的，这里读 m3u8 master 清单里的
+   * RESOLUTION，把结果标在「选集」旁边，避免点进去才发现糊。
+   */
+  useEffect(() => {
+    let alive = true
+    setQuality(null)
+    const first = line?.episodes.find((ep) => isDirectMedia(ep.url))
+    if (!first) return
+    window.api.quality
+      .probe(first.url, referer)
+      .then((q) => {
+        if (alive) setQuality(q)
+      })
+      .catch(() => undefined)
+    return () => {
+      alive = false
+    }
+  }, [line, referer])
 
   /**
    * 同一部影片的全部片源。搜索结果里归一化片名相同的就是同一部，
@@ -360,9 +395,20 @@ export function Detail(): JSX.Element {
         <div className="section">
           <div className="section-head">
             <div className="section-title">选集</div>
-            <button type="button" className="btn btn-sm" onClick={() => setReversed((v) => !v)}>
-              <Icon name="filter" size={13} /> {reversed ? '正序' : '倒序'}
-            </button>
+            <div className="hstack" style={{ gap: 8 }}>
+              {quality ? (
+                <span
+                  className={`tag ${quality.label === '4K' ? 'tag-accent' : 'tag-outline'}`}
+                  title="从 m3u8 清单里读到的最高分辨率，和片名里的「4K」无关"
+                >
+                  {quality.width}×{quality.height}
+                  {quality.label ? ` · ${quality.label}` : ''}
+                </span>
+              ) : null}
+              <button type="button" className="btn btn-sm" onClick={() => setReversed((v) => !v)}>
+                <Icon name="filter" size={13} /> {reversed ? '正序' : '倒序'}
+              </button>
+            </div>
           </div>
 
           {detail.lines.length > 1 ? (

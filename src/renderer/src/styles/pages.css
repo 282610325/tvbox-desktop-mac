@@ -567,6 +567,11 @@
   color: var(--text-3);
 }
 
+/* 4K 卡片的巡检结论：把「已验证真 4K」的站点名强调出来 */
+.cat-meta-4k {
+  color: var(--accent);
+}
+
 .cat-bar {
   margin-bottom: var(--gap-xl);
 }
@@ -2132,4 +2137,113 @@
   align-items: center;
   gap: 8px;
   flex: 0 0 auto;
+}
+
+/* ---------- 网盘页 ---------- */
+
+.pan-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--gap);
+}
+
+@media (max-width: 900px) {
+  .pan-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.pan-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px var(--gap-l);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-l);
+  background: var(--bg);
+}
+
+.pan-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--gap);
+}
+
+.pan-card-name {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.pan-advanced {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.pan-cookie {
+  width: 100%;
+  min-height: 84px;
+  resize: vertical;
+  font-size: 12px;
+}
+
+.pan-link-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.pan-passcode {
+  width: 110px;
+  flex: 0 0 auto;
+}
+
+.pan-files {
+  margin-top: var(--gap-l);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-l);
+  overflow: hidden;
+}
+
+.pan-crumb {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-soft, var(--bg));
+}
+
+.pan-crumb-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  color: var(--text-3);
+}
+
+.pan-crumb-path {
+  border: none;
+  background: none;
+  padding: 0 2px;
+  color: var(--text-2, var(--text));
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.pan-crumb-path:hover {
+  color: var(--accent);
+}
+
+.pan-file-icon {
+  display: inline-flex;
+  align-items: center;
+  color: var(--text-3);
+}
+
+.pan-hint {
+  margin-top: var(--gap);
+  line-height: 1.7;
 }

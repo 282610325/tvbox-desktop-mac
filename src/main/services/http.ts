@@ -25,6 +25,8 @@ export interface RawResponse {
   status: number
   finalUrl: string
   headers: Record<string, string>
+  /** 原始 Set-Cookie 列表：网盘会话 Cookie 会随接口响应刷新，需要合并回去 */
+  setCookie: string[]
   buffer: Buffer
 }
 
@@ -62,10 +64,19 @@ export async function request(url: string, options: RequestOptions = {}): Promis
     res.headers.forEach((v, k) => {
       flatHeaders[k] = v
     })
+    const setCookie =
+      typeof res.headers.getSetCookie === 'function' ? res.headers.getSetCookie() : []
     if (!res.ok && !options.allowHttpError) {
       throw new Error(`HTTP ${res.status} ${res.statusText}`)
     }
-    return { ok: res.ok, status: res.status, finalUrl: res.url || url, headers: flatHeaders, buffer }
+    return {
+      ok: res.ok,
+      status: res.status,
+      finalUrl: res.url || url,
+      headers: flatHeaders,
+      setCookie,
+      buffer
+    }
   } catch (err) {
     const e = err as Error
     if (e.name === 'AbortError') throw new Error(`请求超时（${timeoutMs / 1000}s）`)

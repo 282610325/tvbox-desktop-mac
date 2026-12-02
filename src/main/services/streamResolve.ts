@@ -95,8 +95,33 @@ const REFERER_RULES: Array<{ re: RegExp; referer: string; origin: string }> = [
   }
 ]
 
+/**
+ * 运行时注册的请求头规则。
+ *
+ * 网盘换出来的播放地址在 CDN 上还会校验账号 Cookie，而 Cookie 是 forbidden header，
+ * 渲染进程（hls.js / <video>）没法自己加。所以由主进程在会话层补：
+ * 网盘解析时把「域名正则 → 要补的头部」注册进来，播放器窗口的请求就会命中。
+ * 只匹配网盘自己的 CDN 域名，不做通配。
+ */
+const dynamicRules: Array<{ test: RegExp; headers: Record<string, string> }> = []
+
+export function registerDynamicHeaders(test: RegExp, headers: Record<string, string>): void {
+  const index = dynamicRules.findIndex((rule) => rule.test.source === test.source)
+  const rule = { test, headers: { ...headers } }
+  if (index >= 0) dynamicRules[index] = rule
+  else dynamicRules.push(rule)
+  if (dynamicRules.length > 8) dynamicRules.shift()
+}
+
+export function clearDynamicHeaders(): void {
+  dynamicRules.length = 0
+}
+
 /** 命中平台规则时返回要补的头部；https 才补 Origin（http 下实测不需要，多补反而可能被拒） */
 export function headersFor(url: string): Record<string, string> | null {
+  const dynamic = dynamicRules.find((rule) => rule.test.test(url))
+  if (dynamic) return { ...dynamic.headers }
+
   const rule = REFERER_RULES.find((r) => r.re.test(url))
   if (!rule) return null
   const headers: Record<string, string> = { Referer: rule.referer }

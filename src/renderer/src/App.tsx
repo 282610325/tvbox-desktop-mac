@@ -12,10 +12,12 @@ import { Home } from '@/pages/Home'
 import { Search } from '@/pages/Search'
 import { Detail } from '@/pages/Detail'
 import { Player } from '@/pages/Player'
+import { DirectPlayer } from '@/pages/DirectPlayer'
 import { LiveWindow } from '@/pages/LiveWindow'
 import { Live } from '@/pages/Live'
 import { Library } from '@/pages/Library'
 import { Downloads } from '@/pages/Downloads'
+import { Netdisk } from '@/pages/Netdisk'
 import { Sites } from '@/pages/Sites'
 import { Settings } from '@/pages/Settings'
 import '@/styles/pages.css'
@@ -82,6 +84,7 @@ export default function App(): JSX.Element {
             <Route path="/live" element={<Live />} />
             <Route path="/library" element={<Library />} />
             <Route path="/downloads" element={<Downloads />} />
+            <Route path="/netdisk" element={<Netdisk />} />
             <Route path="/sites" element={<Sites />} />
             <Route path="/settings" element={<Settings />} />
             <Route path="*" element={noSources ? <FirstRun /> : <Home />} />
@@ -118,10 +121,19 @@ function PlayerWindowRoutes(): JSX.Element {
         }`
       )
     })
+    const offDirect = window.api.player.onDirect((t) => {
+      setLive(null)
+      const query = new URLSearchParams({ u: t.url })
+      if (t.title) query.set('t', t.title)
+      if (t.referer) query.set('r', t.referer)
+      if (t.hls) query.set('h', '1')
+      navigate(`/direct?${query.toString()}`)
+    })
     return () => {
       alive = false
       offLive()
       offNavigate()
+      offDirect()
     }
   }, [navigate])
 
@@ -131,6 +143,7 @@ function PlayerWindowRoutes(): JSX.Element {
   return (
     <Routes>
       <Route path="/play/:siteKey/:vodId/:lineIndex/:epIndex" element={<Player />} />
+      <Route path="/direct" element={<DirectPlayer />} />
       <Route
         path="*"
         element={

@@ -6,6 +6,7 @@ import { fetchText, parseLooseJson } from './http'
 import { absolutize, extract } from './htmlRules'
 import { getSettings } from './settings'
 import { getSites, resolveHeader } from './sites'
+import { panSiteIfReady, PAN_SITE_KEY, searchPan } from './pan/pansou'
 
 const DEFAULT_LIMIT = 30
 
@@ -119,7 +120,9 @@ export async function searchSite(
   try {
     const timeout = site.timeout ?? (await getSettings()).timeout
     let list: Vod[]
-    if (site.type === 0 || site.type === 3 || site.type === 4) {
+    if (site.key === PAN_SITE_KEY) {
+      list = await searchPan(wd, limit)
+    } else if (site.type === 0 || site.type === 3 || site.type === 4) {
       list = await searchCms(site, wd, limit, timeout)
     } else if (site.type === 1) {
       list = await searchHtml(site, wd, limit, timeout)
@@ -145,7 +148,10 @@ export async function searchSite(
 /** 列出当前可以参与聚合搜索的站点 */
 export async function searchableSites(): Promise<Site[]> {
   const sites = await getSites()
-  return sites.filter((s) => s.enabled && s.searchable && !s.unsupported)
+  const list = sites.filter((s) => s.enabled && s.searchable && !s.unsupported)
+  // 登录了网盘才挂上「网盘资源」，没登录时搜索里不会出现一条永远播不了的源
+  const pan = await panSiteIfReady()
+  return pan ? [...list, pan] : list
 }
 
 /**

@@ -8,9 +8,13 @@ import type {
   AiSummaryInput,
   AppInfo,
   AppSettings,
+  DirectPlayTarget,
   FavoriteItem,
   HistoryItem,
   LivePlayTarget,
+  PanListRequest,
+  PanProvider,
+  PanResolveRequest,
   PlayTarget,
   SearchOptions,
   SearchResponse
@@ -42,6 +46,11 @@ import {
   toggleFavorite
 } from './services/library'
 import { ensureReachableProxy } from './services/proxy'
+import { probeQuality } from './services/quality'
+import { scan4kSources } from './services/fourK'
+import { getPanCookie, loginPan, logoutPan, panStatus, setPanCookie } from './services/pan/netdisk'
+import { listQuark, resolveQuark } from './services/pan/quark'
+import { list115, resolve115 } from './services/pan/p115'
 import { detectPlayers, openInPlayer } from './services/player'
 import {
   addParse,
@@ -312,6 +321,48 @@ async function openLiveWindow(target: LivePlayTarget): Promise<void> {
   focusPlayerWindow(win)
 }
 
+/**
+ * 直接播一个直链（网盘换出来的地址）。
+ * 和点播共用同一个播放器窗口，只是路由换成 /direct。
+ */
+async function openDirectWindow(target: DirectPlayTarget): Promise<void> {
+  const url = String(target?.url ?? '').trim()
+  if (!url) throw new Error('播放地址为空')
+  const clean: DirectPlayTarget = { url }
+  if (target?.title) clean.title = String(target.title)
+  if (target?.referer) clean.referer = String(target.referer)
+  if (target?.hls) clean.hls = true
+
+  liveTarget = null
+  const existing = playerWindow && !playerWindow.isDestroyed() ? playerWindow : null
+  if (existing && !existing.webContents.isLoading()) {
+    existing.webContents.send(IPC.playerDirect, clean)
+    focusPlayerWindow(existing)
+    return
+  }
+  const win = ensurePlayerWindow()
+  await loadDirectWindow(win, clean)
+  focusPlayerWindow(win)
+}
+
+function loadDirectWindow(win: BrowserWindow, target: DirectPlayTarget): Promise<void> {
+  const query = new URLSearchParams({ u: target.url })
+  if (target.title) query.set('t', target.title)
+  if (target.referer) query.set('r', target.referer)
+  if (target.hls) query.set('h', '1')
+  const hash = `/direct?${query.toString()}`
+  const devUrl = process.env['ELECTRON_RENDERER_URL']
+  if (devUrl) return win.loadURL(`${devUrl}?player=1#${hash}`)
+  return win.loadFile(join(__dirname, '../renderer/index.html'), {
+    query: { player: '1' },
+    hash
+  })
+}
+
+function isPanProvider(value: unknown): value is PanProvider {
+  return value === 'quark' || value === '115'
+}
+
 function registerIpc(): void {
   ipcMain.handle(IPC.appInfo, (): AppInfo => {
     return {
@@ -442,6 +493,36 @@ function registerIpc(): void {
   ipcMain.handle(IPC.categoryBrowse, (_e, bucket: string, sub: string, page: number) =>
     browseCategory(bucket, sub, page)
   )
+  ipcMain.handle(IPC.qualityProbe, (_e, url: string, referer?: string) =>
+    probeQuality(url, referer)
+  )
+  ipcMain.handle(IPC.qualityScan4k, (_e, force?: boolean) =>
+    scan4kSources(Boolean(force))
+  )
+
+  ipcMain.handle(IPC.panStatus, () => panStatus())
+  ipcMain.handle(IPC.panLogin, (_e, provider: PanProvider) => {
+    if (!isPanProvider(provider)) throw new Error('未知的网盘类型')
+    return loginPan(provider, mainWindow)
+  })
+  ipcMain.handle(IPC.panLogout, (_e, provider: PanProvider) => {
+    if (!isPanProvider(provider)) throw new Error('未知的网盘类型')
+    return logoutPan(provider)
+  })
+  ipcMain.handle(IPC.panSetCookie, (_e, provider: PanProvider, cookie: string) => {
+    if (!isPanProvider(provider)) throw new Error('未知的网盘类型')
+    return setPanCookie(provider, cookie)
+  })
+  ipcMain.handle(IPC.panList, async (_e, req: PanListRequest) => {
+    if (!isPanProvider(req?.provider)) throw new Error('未知的网盘类型')
+    const cookie = await getPanCookie(req.provider)
+    return req.provider === 'quark' ? listQuark(cookie, req) : list115(cookie, req)
+  })
+  ipcMain.handle(IPC.panResolve, async (_e, req: PanResolveRequest) => {
+    if (!isPanProvider(req?.provider)) throw new Error('未知的网盘类型')
+    const cookie = await getPanCookie(req.provider)
+    return req.provider === 'quark' ? resolveQuark(cookie, req) : resolve115(cookie, req)
+  })
 
   ipcMain.handle(IPC.liveLoad, (_e, force?: boolean) => loadLive(Boolean(force)))
   ipcMain.handle(IPC.liveResolve, (_e, url: string) => resolveRoomUrl(url))
@@ -468,6 +549,7 @@ function registerIpc(): void {
     openInPlayer(url, title, playerPath)
   )
   ipcMain.handle(IPC.playerOpenWindow, (_e, target: PlayTarget) => openPlayerWindow(target))
+  ipcMain.handle(IPC.playerOpenUrl, (_e, target: DirectPlayTarget) => openDirectWindow(target))
   ipcMain.handle(IPC.playerOpenLive, (_e, target: LivePlayTarget) => openLiveWindow(target))
   ipcMain.handle(IPC.playerGetLive, () => liveTarget)
   ipcMain.handle(IPC.playerCloseWindow, () => {
@@ -544,6 +626,12 @@ void app.whenReady().then(async () => {
   // 内置订阅的站点会随版本更新（删失效、加新验证的），已添加过的也同步一份
   await refreshBundledPresets()
   await createWindow()
+
+  // 启动后在后台预热一次 4K 巡检：等用户点进「分类浏览」时结论已经在了，
+  // 不用盯着卡片等十几秒。失败也无所谓，进页面时还会再试。
+  setTimeout(() => {
+    void scan4kSources().catch(() => undefined)
+  }, 5000)
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) void createWindow()

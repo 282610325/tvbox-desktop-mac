@@ -9,6 +9,8 @@ import { cmsItemToVod } from './search'
 import { extract, selectAll } from './htmlRules'
 import { getSettings } from './settings'
 import { getSite, resolveHeader } from './sites'
+import { panDetail } from './pan/panSource'
+import { PAN_SITE_KEY } from './pan/pansou'
 
 /**
  * 把苹果CMS 的 vod_play_from / vod_play_url 拆成线路与剧集。
@@ -152,6 +154,8 @@ async function detailHtml(site: Site, vodId: string): Promise<VodDetail> {
 }
 
 export async function getVodDetail(siteKey: string, vodId: string): Promise<VodDetail> {
+  if (siteKey === PAN_SITE_KEY) return panDetail(vodId)
+
   const site = await getSite(siteKey)
   if (!site) throw new Error('站点不存在或已被禁用')
   if (site.unsupported) throw new Error(site.unsupported)

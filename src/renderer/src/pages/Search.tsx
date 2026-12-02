@@ -45,6 +45,8 @@ export function Search(): JSX.Element {
   const [workOpen, setWorkOpen] = useState(false)
   /** 认成演员时，站点那边模糊搜出来的结果先收起来，想看再点开 */
   const [showSiteResults, setShowSiteResults] = useState(false)
+  /** 4K 分类的巡检结论，显示在 4K 卡片上 */
+  const [fourKNote, setFourKNote] = useState('')
 
   const usable = useMemo(
     () => sites.filter((s) => s.enabled && s.searchable && !s.unsupported),
@@ -111,6 +113,35 @@ export function Search(): JSX.Element {
     if (categories.length || categoriesLoading) return
     void loadCategories()
   }, [wdParam, categories.length, categoriesLoading, loadCategories])
+
+  /**
+   * 4K 巡检：把每个站 4K 分类里的首条内容读一遍 m3u8 清单，挑出真 2160p 的站点。
+   * 主进程有 6 小时缓存，所以每次进目录页都问一次不会重复打请求。
+   */
+  useEffect(() => {
+    if (!categories.some((c) => c.name === '4K')) {
+      setFourKNote('')
+      return
+    }
+    let alive = true
+    window.api.quality
+      .scan4k()
+      .then((list) => {
+        if (!alive) return
+        const real = list.filter((x) => x.real4k)
+        setFourKNote(
+          real.length
+            ? `已验证真 4K：${real.map((x) => x.siteName).join('、')}`
+            : '暂未验到真 4K'
+        )
+      })
+      .catch(() => {
+        if (alive) setFourKNote('')
+      })
+    return () => {
+      alive = false
+    }
+  }, [categories])
 
   // 从「搜索结果」切回「分类目录」时把上一次的搜索结果收掉
   const hadWd = useRef('')
@@ -305,6 +336,7 @@ export function Search(): JSX.Element {
           categories={categories}
           loading={categoriesLoading}
           active={browse.bucket}
+          fourKNote={fourKNote}
           onPick={(name) => {
             // 「全部」要把每个子分类都查一遍（电影就有 8 个），慢得多。
             // 所以点到多子分类的大类时先默认落在第一个子分类上，想全看再点「全部」。
@@ -536,11 +568,13 @@ function CategoryBar({
   categories,
   loading,
   active,
+  fourKNote,
   onPick
 }: {
   categories: CategoryBucket[]
   loading: boolean
   active: string
+  fourKNote?: string
   onPick: (name: string) => void
 }): JSX.Element {
   if (loading && !categories.length) {
@@ -574,6 +608,9 @@ function CategoryBar({
           <span className="cat-meta">
             {bucketSites(c)} 个源 · {c.subs.length} 个子分类
           </span>
+          {c.name === '4K' && fourKNote ? (
+            <span className="cat-meta cat-meta-4k">{fourKNote}</span>
+          ) : null}
         </button>
       ))}
     </div>

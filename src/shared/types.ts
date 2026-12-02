@@ -101,6 +101,10 @@ export interface ParseResult {
   direct: boolean
   /** 命中的解析接口名 */
   parseName?: string
+  /** 播放时要带的 Referer（网盘直链会带） */
+  referer?: string
+  /** true = 换出来的是 m3u8，播放器要按 HLS 处理 */
+  hls?: boolean
   ms: number
   attempts: ParseAttempt[]
   error?: string
@@ -330,6 +334,95 @@ export interface LiveResolved {
   referer: string
   /** 线路名，用于界面上提示换的是哪条线 */
   line?: string
+}
+
+/** 一条播放地址的实测清晰度：解析 m3u8 master 清单里的 RESOLUTION 得到 */
+export interface VideoQuality {
+  width: number
+  height: number
+  /** 4K / 1080P / 720P；识别不出档位时为空 */
+  label?: string
+}
+
+/** 一个站点「4K」分类的巡检结果：4K 分类里的首条内容到底是不是真 2160p */
+export interface FourKSourceStatus {
+  siteKey: string
+  siteName: string
+  /** 实测最高分辨率 */
+  width: number
+  height: number
+  /** 高度 ≥2000 或宽度 ≥3000 */
+  real4k: boolean
+  /** 用来验证的片名，方便在界面上对照 */
+  sample: string
+  checkedAt: number
+}
+
+/* ---------- 网盘（夸克 / 115） ---------- */
+
+export type PanProvider = 'quark' | '115'
+
+/** 网盘账号状态：只回是否登录和时间，不把 Cookie 传到渲染进程 */
+export interface PanAccountStatus {
+  provider: PanProvider
+  loggedIn: boolean
+  /** 登录时间戳，0 表示未登录 */
+  savedAt: number
+}
+
+export interface PanFile {
+  id: string
+  name: string
+  /** 字节数，目录为 0 */
+  size: number
+  isDir: boolean
+}
+
+export interface PanListRequest {
+  provider: PanProvider
+  shareUrl: string
+  /** 提取码；为空时从链接里取 */
+  passcode?: string
+  /** 目录 id，空表示分享根目录 */
+  dirId?: string
+}
+
+export interface PanListResult {
+  provider: PanProvider
+  files: PanFile[]
+  /** 当前目录 id */
+  dirId: string
+}
+
+export interface PanResolveRequest extends PanListRequest {
+  fileId: string
+  /** 文件名；夸克转存取链时用来在自己网盘里找到刚保存的文件 */
+  name?: string
+}
+
+export interface PanResolved {
+  url: string
+  name: string
+  /** 播放 / 下载时要带的 Referer */
+  referer?: string
+  /** 换出来的是 HLS 清单（而不是单个文件） */
+  hls?: boolean
+}
+
+export interface PanLoginResult {
+  ok: boolean
+  /** 用户主动关掉了登录窗口 */
+  canceled?: boolean
+  error?: string
+}
+
+/** 直接播放一个直链（网盘换出来的地址走这里，不经过采集站详情） */
+export interface DirectPlayTarget {
+  url: string
+  title?: string
+  referer?: string
+  /** true = 按 HLS 处理（网盘换出来的 m3u8） */
+  hls?: boolean
 }
 
 /** 收藏的一部影片。键是 `${siteKey}::${vodId}` */

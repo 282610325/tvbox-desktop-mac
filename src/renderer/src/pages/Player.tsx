@@ -143,7 +143,7 @@ export function Player(): JSX.Element {
       lastSaved = now
       void recordHistory({
         siteKey,
-        siteName: site?.name ?? siteKey,
+        siteName: site?.name ?? detail?.siteName ?? siteKey,
         vodId,
         name: detail?.vod_name ?? siteKey,
         pic: detail?.vod_pic,
@@ -155,8 +155,13 @@ export function Player(): JSX.Element {
       })
     }
 
-    const mount = (url: string): void => {
-      art = createArt(el, { url, referer, accent: settings?.accent })
+    const mount = (url: string, urlReferer?: string, forceHls?: boolean): void => {
+      art = createArt(el, {
+        url,
+        referer: urlReferer ?? referer,
+        accent: settings?.accent,
+        forceHls
+      })
       artRef.current = art
       art.on('video:error', () => {
         setError('视频加载失败，可能是地址已失效、需要 Referer，或者需要解析接口。')
@@ -187,12 +192,20 @@ export function Player(): JSX.Element {
         if (!alive) return
         if (r.ok) {
           setResolveNote(
-            r.direct
-              ? '这个地址本来就是直链'
-              : `「${r.parseName ?? '解析接口'}」换出了播放地址 · ${r.ms}ms`
+            /^pan:\/\//i.test(raw)
+              ? '已从网盘换出播放地址'
+              : r.direct
+                ? '这个地址本来就是直链'
+                : `「${r.parseName ?? '解析接口'}」换出了播放地址 · ${r.ms}ms`
           )
-          mount(r.url)
+          mount(r.url, r.referer, r.hls)
         } else {
+          // 网盘剧集换链失败时直接说清楚原因，不要提示「这条线路不是直链」
+          if (/^pan:\/\//i.test(raw)) {
+            setResolveNote('网盘直链获取失败')
+            setError(r.error ?? '网盘没有返回可播放地址')
+            return
+          }
           // 这条线路是网页分享页，又没有能用的解析接口时，直接换到同一集有直链的线路。
           // 否则用户从详情页点「第 14 集」会停在一个永远播不了的画面上。
           const alt = detail?.lines.findIndex(
@@ -274,6 +287,7 @@ export function Player(): JSX.Element {
     setHint('')
     try {
       let target = episode.url
+      let targetReferer = referer
       if (!isDirectMedia(target)) {
         const r = await window.api.parse.resolve(target)
         if (!r.ok) {
@@ -281,6 +295,7 @@ export function Player(): JSX.Element {
           return
         }
         target = r.url
+        targetReferer = r.referer ?? targetReferer
       }
       const id =
         typeof crypto.randomUUID === 'function'
@@ -292,7 +307,7 @@ export function Player(): JSX.Element {
         id,
         url: target,
         title: `${detail.vod_name} ${episode.name}`.trim(),
-        referer
+        referer: targetReferer
       })
       if (res.canceled) {
         downloadIdRef.current = ''

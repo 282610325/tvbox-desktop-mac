@@ -2,6 +2,7 @@ import type { ParseAttempt, ParseInfo, ParseItem, ParseResult, ParseStat, ParseT
 import { decodeResponse, parseLooseJson, request } from './http'
 import { listSources, getParsed } from './sources'
 import { readStore, writeStore } from './store'
+import { resolvePanPlay } from './pan/panSource'
 
 /**
  * 解析接口（TVBox 里的 parses）。
@@ -499,6 +500,33 @@ export async function resolvePlayUrl(
 ): Promise<ParseResult> {
   const url = (rawUrl ?? '').trim()
   if (!url) throw new Error('没有播放地址')
+
+  // 网盘剧集的伪地址：用已登录的账号现换一次带签名的直链
+  if (/^pan:\/\//i.test(url)) {
+    const started = Date.now()
+    try {
+      const resolved = await resolvePanPlay(url)
+      return {
+        ok: true,
+        url: resolved.url,
+        direct: true,
+        parseName: '网盘',
+        referer: resolved.referer,
+        hls: Boolean(resolved.hls),
+        ms: Date.now() - started,
+        attempts: []
+      }
+    } catch (err) {
+      return {
+        ok: false,
+        url: '',
+        direct: false,
+        ms: Date.now() - started,
+        attempts: [],
+        error: (err as Error).message
+      }
+    }
+  }
 
   if (isDirectMedia(url)) {
     return { ok: true, url, direct: true, ms: 0, attempts: [] }

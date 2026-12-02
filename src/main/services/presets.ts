@@ -44,13 +44,13 @@ export interface SourcePreset {
 const PUBLIC_CMS: SourcePreset = {
   id: 'public-cms',
   name: '公开可用源（苹果CMS 采集站）',
-  desc: '39 个公开采集接口（2026-12-01 从 GitHub 上近期仍在更新的 TVBox 配置仓库汇总去重后集成），全部是标准苹果CMS v10 的 /api.php/provide/vod。这类源随时可能失效，失效后在「影视源」页点「测试」即可看出来。',
-  siteCount: 39,
+  desc: '40 个公开采集接口（2026-12-01 从 GitHub 上近期仍在更新的 TVBox 配置仓库汇总去重后集成），全部是标准苹果CMS v10 的 /api.php/provide/vod。这类源随时可能失效，失效后在「影视源」页点「测试」即可看出来。',
+  siteCount: 40,
   liveCount: 1,
   config: {
     format: 'tvbox-desktop/1',
     name: '公开可用源（苹果CMS 采集站）',
-    note: '前 10 个是 2026-11-23 实测存活的接口（含 LibreTV 讨论区里的金鹰 / 百度 / 最大资源）。2026-12-01 又从 GitHub 上近期仍在更新的几个 TVBox 配置仓库（cluntop/tvbox、lsx9988/my-tvbox-cfg、xiongjian83/TvBox、fangkuia/XPTV、franksun1211/TVBOX、fenghao0/tvbox-jk）汇总去重，补了 30 个正规影视采集站；成人向站点已按名称剔除。这批新增的没有逐个实测，接口随时可能失效，在「影视源」页点「测试」即可筛掉。',
+    note: '前 10 个是 2026-11-23 实测存活的接口（含 LibreTV 讨论区里的金鹰 / 百度 / 最大资源）。2026-12-01 又从 GitHub 上近期仍在更新的几个 TVBox 配置仓库（cluntop/tvbox、lsx9988/my-tvbox-cfg、xiongjian83/TvBox、fangkuia/XPTV、franksun1211/TVBOX、fenghao0/tvbox-jk）汇总去重，补了 30 个正规影视采集站；成人向站点已按名称剔除。这批新增的没有逐个实测，接口随时可能失效，在「影视源」页点「测试」即可筛掉。2026-12-03 补入「牛牛资源」：它的「4K电影」分类实测有 3840x2074 的《攻壳机动队4K》和 3840x1640 的《泰坦尼克号4K》，是继最大资源之后第二个能直连拉到真 2160p 的接口。',
     sites: [
       {
         key: 'ffzy',
@@ -122,6 +122,15 @@ const PUBLIC_CMS: SourcePreset = {
         name: '最大资源',
         type: 'cms',
         api: 'http://zuidazy.me/api.php/provide/vod',
+        searchable: 1
+      },
+      // 与最大资源同一上游的第二个 4K 供给：4K 分类里有《泰坦尼克号4K》3840x1640、
+      // 《攻壳机动队4K》3840x2074 这类真 2160p 片源，作为兜底域名一起内置
+      {
+        key: 'niuniu',
+        name: '牛牛资源',
+        type: 'cms',
+        api: 'https://api.niuniuzy.me/api.php/provide/vod',
         searchable: 1
       },
       // 以下 30 个是 2026-12-01 从 GitHub 近期更新的配置仓库汇总所得，未逐个实测
