@@ -25,6 +25,25 @@ export function watchPercent(item: { position: number; duration: number }): numb
   return Math.min(100, Math.max(0, Math.round((item.position / item.duration) * 100)))
 }
 
+/** 实际画面分辨率标签：1920×1080 · 1080P（竖屏按短边判断） */
+export function qualityLabel(width: number, height: number): string {
+  if (!width || !height) return ''
+  const shortSide = Math.min(width, height)
+  const tier =
+    shortSide >= 2000
+      ? '4K'
+      : shortSide >= 1400
+        ? '2K'
+        : shortSide >= 1000
+          ? '1080P'
+          : shortSide >= 700
+            ? '720P'
+            : shortSide >= 460
+              ? '480P'
+              : '标清'
+  return `${width}×${height} · ${tier}`
+}
+
 /** 截断长文本，保留头尾，中间用省略号 */
 export function ellipsis(text: string, head = 42, tail = 18): string {
   if (!text) return ''

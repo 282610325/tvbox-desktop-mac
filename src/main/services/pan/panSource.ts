@@ -144,7 +144,10 @@ export async function panDetail(vodId: string): Promise<VodDetail> {
 }
 
 /** 把 `pan://...` 换成一个真正能播/能下的直链 */
-export async function resolvePanPlay(raw: string): Promise<PanResolved> {
+export async function resolvePanPlay(
+  raw: string,
+  mode?: 'play' | 'download'
+): Promise<PanResolved> {
   const payload = decodePanEpisode(raw)
   const cookie = await getPanCookie(payload.p)
   return payload.p === 'quark'
@@ -153,13 +156,15 @@ export async function resolvePanPlay(raw: string): Promise<PanResolved> {
         shareUrl: payload.u,
         passcode: payload.w,
         fileId: payload.f,
-        name: payload.n
+        name: payload.n,
+        mode
       })
     : resolve115(cookie, {
         provider: payload.p,
         shareUrl: payload.u,
         passcode: payload.w,
         fileId: payload.f,
-        name: payload.n
+        name: payload.n,
+        mode
       })
 }

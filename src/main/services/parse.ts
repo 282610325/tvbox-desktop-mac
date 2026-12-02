@@ -485,6 +485,8 @@ export interface ResolveOptions {
   flag?: string
   /** 用户在界面上手动指定的一条解析（按名字或地址） */
   prefer?: string
+  /** 用途：download 时网盘只取原片直链，不退回转码流 */
+  purpose?: 'play' | 'download'
 }
 
 /**
@@ -505,7 +507,7 @@ export async function resolvePlayUrl(
   if (/^pan:\/\//i.test(url)) {
     const started = Date.now()
     try {
-      const resolved = await resolvePanPlay(url)
+      const resolved = await resolvePanPlay(url, options.purpose)
       return {
         ok: true,
         url: resolved.url,

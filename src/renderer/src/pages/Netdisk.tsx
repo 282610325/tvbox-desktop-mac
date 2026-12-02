@@ -172,12 +172,16 @@ export function Netdisk(): JSX.Element {
     await loadDir(parentId, next)
   }
 
-  const resolveFile = async (file: PanFile): ReturnType<typeof window.api.pan.resolve> => {
+  const resolveFile = async (
+    file: PanFile,
+    mode?: 'play' | 'download'
+  ): ReturnType<typeof window.api.pan.resolve> => {
     return window.api.pan.resolve({
       provider,
       shareUrl: link.trim(),
       passcode: passcode.trim() || undefined,
-      fileId: file.id
+      fileId: file.id,
+      ...(mode ? { mode } : {})
     })
   }
 
@@ -201,7 +205,7 @@ export function Netdisk(): JSX.Element {
   const download = async (file: PanFile): Promise<void> => {
     setBusy(true)
     try {
-      const resolved = await resolveFile(file)
+      const resolved = await resolveFile(file, 'download')
       const result = await window.api.download.start({
         url: resolved.url,
         title: file.name,

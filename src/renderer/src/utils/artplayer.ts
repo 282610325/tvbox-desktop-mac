@@ -8,7 +8,10 @@ import { isHls } from '@/utils/media'
  */
 
 /** 给 hls.js 的分片请求带上 Referer：不少 CDN 会校验来源 */
-function makeM3u8Loader(referer?: string) {
+function makeM3u8Loader(
+  referer?: string,
+  onLevel?: (size: { width: number; height: number }) => void
+) {
   return function playM3u8(video: HTMLVideoElement, url: string, art: Artplayer): void {
     const host = art as Artplayer & { hls?: Hls }
     if (host.hls) {
@@ -42,20 +45,30 @@ function makeM3u8Loader(referer?: string) {
       host.hls = hls
 
       hls.on(Hls.Events.MANIFEST_PARSED, (_event, data) => {
-        if (data.levels.length < 2) return
-        // 挑分辨率最高的那一档（height 优先，其次码率），而不是简单地取最后一档
-        let best = 0
-        let bestScore = (data.levels[0].height ?? 0) * 1e6 + (data.levels[0].bitrate ?? 0)
-        for (let i = 1; i < data.levels.length; i++) {
-          const score = (data.levels[i].height ?? 0) * 1e6 + (data.levels[i].bitrate ?? 0)
-          if (score > bestScore) {
-            best = i
-            bestScore = score
+        if (data.levels.length >= 2) {
+          // 挑分辨率最高的那一档（height 优先，其次码率），而不是简单地取最后一档
+          let best = 0
+          let bestScore = (data.levels[0].height ?? 0) * 1e6 + (data.levels[0].bitrate ?? 0)
+          for (let i = 1; i < data.levels.length; i++) {
+            const score = (data.levels[i].height ?? 0) * 1e6 + (data.levels[i].bitrate ?? 0)
+            if (score > bestScore) {
+              best = i
+              bestScore = score
+            }
           }
+          // 用 nextLevel 而不是 currentLevel：currentLevel 会把 ABR 钉死在这一档，
+          // nextLevel 只影响下一片，网速跟不上时 ABR 还能自己降回来。
+          if (best > 0) hls.nextLevel = best
         }
-        // 用 nextLevel 而不是 currentLevel：currentLevel 会把 ABR 钉死在这一档，
-        // nextLevel 只影响下一片，网速跟不上时 ABR 还能自己降回来。
-        if (best > 0) hls.nextLevel = best
+        // 清单只有一档时不会触发 LEVEL_SWITCHED，这里直接报一次尺寸
+        const top = data.levels[hls.nextLevel >= 0 ? hls.nextLevel : 0]
+        if (top?.width && top?.height) onLevel?.({ width: top.width, height: top.height })
+      })
+
+      // 实际起播 / 切换档位后，把真实分辨率报给界面
+      hls.on(Hls.Events.LEVEL_SWITCHED, (_event, data) => {
+        const level = hls.levels[data.level]
+        if (level?.width && level?.height) onLevel?.({ width: level.width, height: level.height })
       })
 
       let recovered = 0
@@ -98,11 +111,13 @@ export interface ArtOptions {
    * 但返回的是 HLS 清单，靠扩展名判断会把它们当成普通视频。
    */
   forceHls?: boolean
+  /** 拿到实际播放分辨率（hls 切档或 MP4 元数据就绪）时回调 */
+  onLevel?: (size: { width: number; height: number }) => void
 }
 
 export function createArt(el: HTMLDivElement, opts: ArtOptions): Artplayer {
   const hls = opts.forceHls || isHls(opts.url)
-  return new Artplayer({
+  const art = new Artplayer({
     container: el,
     url: opts.url,
     // type / customType / poster 都只在有值时才传。
@@ -110,7 +125,9 @@ export function createArt(el: HTMLDivElement, opts: ArtOptions): Artplayer {
     // 显式传 undefined 会直接抛 `'option.type' require 'string' type, but got 'undefined'`
     // 或 `'option.poster' ...`，而 React 没有错误边界时会把整棵组件树卸载 —— 整页白屏。
     ...(opts.poster ? { poster: opts.poster } : {}),
-    ...(hls ? { type: 'm3u8' as const, customType: { m3u8: makeM3u8Loader(opts.referer) } } : {}),
+    ...(hls
+      ? { type: 'm3u8' as const, customType: { m3u8: makeM3u8Loader(opts.referer, opts.onLevel) } }
+      : {}),
     autoplay: true,
     volume: 0.8,
     pip: true,
@@ -126,4 +143,15 @@ export function createArt(el: HTMLDivElement, opts: ArtOptions): Artplayer {
     lang: 'zh-CN',
     moreVideoAttr: opts.referer ? { crossOrigin: 'anonymous' } : {}
   })
+
+  // 普通 MP4 / MKV 没有档位信息，等元数据就绪直接读视频尺寸
+  if (opts.onLevel) {
+    art.on('video:loadedmetadata', () => {
+      const { videoWidth, videoHeight } = art.video
+      if (videoWidth > 0 && videoHeight > 0) {
+        opts.onLevel!({ width: videoWidth, height: videoHeight })
+      }
+    })
+  }
+  return art
 }

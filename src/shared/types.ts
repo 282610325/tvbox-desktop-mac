@@ -398,6 +398,11 @@ export interface PanResolveRequest extends PanListRequest {
   fileId: string
   /** 文件名；夸克转存取链时用来在自己网盘里找到刚保存的文件 */
   name?: string
+  /**
+   * 取链用途。download 时只接受原片直链，拿不到就报错；
+   * 不传（播放）才允许退回转码流。
+   */
+  mode?: 'play' | 'download'
 }
 
 export interface PanResolved {

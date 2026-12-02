@@ -226,7 +226,8 @@ async function saveAndDownload(
   cookie: string,
   session: QuarkSession,
   fileId: string,
-  fileName: string
+  fileName: string,
+  mode?: 'play' | 'download'
 ): Promise<QuarkDownload> {
   const token = tokenCache.get(`${session.pwdId}:${fileId}`)
   if (!token) throw new Error('缺少分享文件令牌，请重新打开详情页再播放')
@@ -287,6 +288,13 @@ async function saveAndDownload(
     downloadError = new Error('转存后仍没有拿到直链')
   } catch (err) {
     downloadError = err as Error
+  }
+
+  // 下载只认原片：转码流是 1080p 左右的压缩版，下下来也不是 4K
+  if (mode === 'download') {
+    throw new Error(
+      `夸克没有返回原片直链（${downloadError.message}）。免费账号下载大文件受限，开通会员后再试；在线播放仍可用转码流`
+    )
   }
 
   // 免费账号下载大文件会被限额（download file size limit），但转码播放通常还能用
@@ -394,7 +402,13 @@ export async function resolveQuark(
     }
   }
 
-  const downloaded = await saveAndDownload(cookie, session, fileId, String(req.name ?? ''))
+  const downloaded = await saveAndDownload(
+    cookie,
+    session,
+    fileId,
+    String(req.name ?? ''),
+    req.mode
+  )
   return {
     url: await panProxyUrl('quark', String(downloaded.download_url)),
     name: String(downloaded.file_name ?? req.name ?? '网盘视频'),

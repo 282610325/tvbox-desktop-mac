@@ -4,6 +4,7 @@ import { useSearchParams } from 'react-router-dom'
 import { Icon } from '@/components/icons'
 import { useApp } from '@/store/useApp'
 import { createArt } from '@/utils/artplayer'
+import { qualityLabel } from '@/utils/format'
 
 /**
  * 直链播放页（播放器窗口里的 /direct）。
@@ -24,13 +25,22 @@ export function DirectPlayer(): JSX.Element {
   const containerRef = useRef<HTMLDivElement>(null)
   const artRef = useRef<Artplayer | null>(null)
   const [error, setError] = useState('')
+  /** 当前实际播放分辨率，如 3840×2160 · 4K */
+  const [quality, setQuality] = useState('')
 
   useEffect(() => {
     const el = containerRef.current
     if (!el || !url) return
     el.innerHTML = ''
     setError('')
-    const art = createArt(el, { url, referer, accent, forceHls })
+    setQuality('')
+    const art = createArt(el, {
+      url,
+      referer,
+      accent,
+      forceHls,
+      onLevel: ({ width, height }) => setQuality(qualityLabel(width, height))
+    })
     artRef.current = art
     art.on('video:error', () => {
       setError('直接播放失败，可能是 MKV/HEVC 容器或地址已过期。可以试试用外部播放器打开。')
@@ -72,7 +82,7 @@ export function DirectPlayer(): JSX.Element {
         <span className="detail-title-inline" title={title}>
           {title}
         </span>
-        <span className="text-3 fs-12">网盘直链</span>
+        <span className="text-3 fs-12">网盘直链{quality ? ` · ${quality}` : ''}</span>
         <div className="grow" />
         <button type="button" className="btn btn-sm" onClick={() => void openExternal()}>
           <Icon name="external" size={13} /> 外部播放器

@@ -10,7 +10,7 @@ import { Poster } from '@/components/Poster'
 import { Icon } from '@/components/icons'
 import { detailKey, findSourceGroup, useApp } from '@/store/useApp'
 import { createArt } from '@/utils/artplayer'
-import { formatClock } from '@/utils/format'
+import { formatClock, qualityLabel } from '@/utils/format'
 import { isDirectMedia, isHls, pickPlayableLine } from '@/utils/media'
 import { isPlayerWindow } from '@/utils/playerWindow'
 
@@ -50,6 +50,8 @@ export function Player(): JSX.Element {
   const [episodeSort, setEpisodeSort] = useState<'default' | 'asc' | 'desc'>('default')
   /** 本集播完自动播放下一集（按当前排序结果） */
   const [autoNext, setAutoNext] = useState(true)
+  /** 当前实际播放分辨率，如 3840×2160 · 4K */
+  const [quality, setQuality] = useState('')
   /** 下载进度：null 表示本页没有在下载 */
   const [download, setDownload] = useState<DownloadTask | null>(null)
   const downloadIdRef = useRef('')
@@ -128,6 +130,7 @@ export function Player(): JSX.Element {
     setError('')
     setResolving(false)
     setResolveNote('')
+    setQuality('')
 
     let alive = true
     let art: Artplayer | null = null
@@ -160,7 +163,10 @@ export function Player(): JSX.Element {
         url,
         referer: urlReferer ?? referer,
         accent: settings?.accent,
-        forceHls
+        forceHls,
+        onLevel: ({ width, height }) => {
+          if (alive) setQuality(qualityLabel(width, height))
+        }
       })
       artRef.current = art
       art.on('video:error', () => {
@@ -289,7 +295,7 @@ export function Player(): JSX.Element {
       let target = episode.url
       let targetReferer = referer
       if (!isDirectMedia(target)) {
-        const r = await window.api.parse.resolve(target)
+        const r = await window.api.parse.resolve(target, { purpose: 'download' })
         if (!r.ok) {
           notify(`下载失败：${r.error ?? '这条线路不是直链，无法下载'}`, 'danger')
           return
@@ -494,6 +500,7 @@ export function Player(): JSX.Element {
         </span>
         <span className="text-3 fs-12">
           {line?.name} · {episode.name}
+          {quality ? ` · ${quality}` : ''}
         </span>
       </div>
 
