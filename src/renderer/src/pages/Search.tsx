@@ -368,15 +368,15 @@ export function Search(): JSX.Element {
           active={browse.bucket}
           fourKNote={fourKNote}
           onPick={(name) => {
-            // 「全部」要把每个子分类都查一遍（电影就有 8 个），慢得多。
-            // 所以点到多子分类的大类时先默认落在第一个子分类上，想全看再点「全部」。
-            const bucket = categories.find((c) => c.name === name)
-            void browseCategory(name, bucket && bucket.subs.length > 1 ? bucket.subs[0].name : '')
+            // 选大类后默认看「全部」，不再落到第一个子分类；
+            // 「全部」会把该大类下每个子分类都查一遍，首屏会比单子分类慢一点。
+            void browseCategory(name, '')
           }}
         />
       ) : null}
 
       {usable.length && isBrowsing && browse.bucket ? <SubBar /> : null}
+      {usable.length && isBrowsing && browse.bucket ? <FilterBar /> : null}
 
       {!isBrowsing && celebrity ? (
         <section className="celebrity-panel">
@@ -580,13 +580,13 @@ function SubBar(): JSX.Element | null {
   const bucket = categories.find((c) => c.name === browse.bucket)
   if (!bucket || bucket.subs.length < 2) return null
 
+  const pick = (sub: string): void => {
+    void browseCategory(bucket.name, sub, { year: browse.year, area: browse.area })
+  }
+
   return (
     <div className="chips sub-bar">
-      <button
-        type="button"
-        className={`chip ${browse.sub ? '' : 'active'}`}
-        onClick={() => void browseCategory(bucket.name, '')}
-      >
+      <button type="button" className={`chip ${browse.sub ? '' : 'active'}`} onClick={() => pick('')}>
         全部
       </button>
       {bucket.subs.map((s) => (
@@ -595,12 +595,83 @@ function SubBar(): JSX.Element | null {
           type="button"
           className={`chip ${browse.sub === s.name ? 'active' : ''}`}
           title={`${s.sites.length} 个站点里有这个子分类`}
-          onClick={() => void browseCategory(bucket.name, browse.sub === s.name ? '' : s.name)}
+          onClick={() => pick(browse.sub === s.name ? '' : s.name)}
         >
           {s.name}
           <span className="chip-count">{s.sites.length}</span>
         </button>
       ))}
+    </div>
+  )
+}
+
+/** 年份 / 地区筛选；下拉交给采集站的 year / area 参数 */
+const FILTER_YEARS = [
+  '2026',
+  '2025',
+  '2024',
+  '2023',
+  '2022',
+  '2021',
+  '2020',
+  '2019',
+  '2018',
+  '2017',
+  '2016',
+  '2015'
+]
+const FILTER_AREAS = ['大陆', '香港', '台湾', '美国', '韩国', '日本', '泰国', '印度', '英国', '法国', '其他']
+
+function FilterBar(): JSX.Element | null {
+  const browse = useApp((s) => s.browse)
+  const browseCategory = useApp((s) => s.browseCategory)
+  if (!browse.bucket) return null
+
+  const apply = (year: string, area: string): void => {
+    void browseCategory(browse.bucket, browse.sub, { year, area })
+  }
+
+  return (
+    <div className="chips sub-bar browse-filter">
+      <span className="text-3 fs-12">年份</span>
+      <select
+        className="input"
+        style={{ width: 110 }}
+        value={browse.year}
+        onChange={(e) => apply(e.target.value, browse.area)}
+      >
+        <option value="">全部</option>
+        {FILTER_YEARS.map((year) => (
+          <option key={year} value={year}>
+            {year}
+          </option>
+        ))}
+        <option value="更早">更早（2014 及以前）</option>
+      </select>
+      <span className="text-3 fs-12">地区</span>
+      <select
+        className="input"
+        style={{ width: 110 }}
+        value={browse.area}
+        onChange={(e) => apply(browse.year, e.target.value)}
+      >
+        <option value="">全部</option>
+        {FILTER_AREAS.map((area) => (
+          <option key={area} value={area}>
+            {area}
+          </option>
+        ))}
+      </select>
+      {browse.year || browse.area ? (
+        <button type="button" className="btn btn-sm btn-ghost" onClick={() => apply('', '')}>
+          清除筛选
+        </button>
+      ) : null}
+      {browse.year || browse.area ? (
+        <span className="text-3 fs-12" title="部分采集站不支持年份/地区参数，会按当前页结果本地过滤">
+          部分源为页内过滤
+        </span>
+      ) : null}
     </div>
   )
 }

@@ -8,6 +8,7 @@ import type {
   AiSummaryInput,
   AppInfo,
   AppSettings,
+  BrowseFilters,
   DirectPlayTarget,
   FavoriteItem,
   HistoryItem,
@@ -498,8 +499,10 @@ function registerIpc(): void {
   )
 
   ipcMain.handle(IPC.categoryList, () => listCategories())
-  ipcMain.handle(IPC.categoryBrowse, (_e, bucket: string, sub: string, page: number) =>
-    browseCategory(bucket, sub, page)
+  ipcMain.handle(
+    IPC.categoryBrowse,
+    (_e, bucket: string, sub: string, page: number, filters?: BrowseFilters) =>
+      browseCategory(bucket, sub, page, filters ?? {})
   )
   ipcMain.handle(IPC.qualityProbe, (_e, url: string, referer?: string) =>
     probeQuality(url, referer)

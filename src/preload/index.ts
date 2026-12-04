@@ -7,6 +7,7 @@ import type {
   AppInfo,
   AppSettings,
   BlockedHost,
+  BrowseFilters,
   CategoryBucket,
   CategoryPage,
   Celebrity,
@@ -124,8 +125,13 @@ const api = {
 
   category: {
     list: (): Promise<CategoryBucket[]> => ipcRenderer.invoke(IPC.categoryList),
-    browse: (bucket: string, sub = '', page = 1): Promise<CategoryPage> =>
-      ipcRenderer.invoke(IPC.categoryBrowse, bucket, sub, page)
+    browse: (
+      bucket: string,
+      sub = '',
+      page = 1,
+      filters: BrowseFilters = {}
+    ): Promise<CategoryPage> =>
+      ipcRenderer.invoke(IPC.categoryBrowse, bucket, sub, page, filters)
   },
 
   /** 实测清晰度：拿不到（非 m3u8 / 单档清单 / 请求失败）返回 null */

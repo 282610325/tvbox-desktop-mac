@@ -722,7 +722,17 @@ export interface CategoryPage {
   bucket: string
   /** 选中的子分类名，空串表示「全部」 */
   sub: string
+  /** 年份 / 地区筛选，剧情类型走子分类 */
+  filters?: BrowseFilters
   results: SiteSearchResult[]
+}
+
+/** 分类浏览的年份 / 地区筛选；剧情类型由子分类（sub）表达 */
+export interface BrowseFilters {
+  /** 如 2024，空串表示全部 */
+  year?: string
+  /** 如 大陆 / 美国，空串表示全部 */
+  area?: string
 }
 
 /** 首页的一个内容位（一行横向滑动的内容） */

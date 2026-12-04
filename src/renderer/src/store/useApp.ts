@@ -2,6 +2,7 @@ import { create } from 'zustand'
 import type {
   AppInfo,
   AppSettings,
+  BrowseFilters,
   CategoryBucket,
   CategoryPage,
   ConfigSource,
@@ -90,6 +91,10 @@ export interface BrowseSession {
   bucket: string
   /** 选中的子分类名，空串表示「全部」 */
   sub: string
+  /** 年份筛选，空串表示全部 */
+  year: string
+  /** 地区筛选，空串表示全部 */
+  area: string
   page: number
   pageCount: number
   /** 正在加载第一页 */
@@ -103,6 +108,8 @@ export interface BrowseSession {
 const emptyBrowse = (): BrowseSession => ({
   bucket: '',
   sub: '',
+  year: '',
+  area: '',
   page: 0,
   pageCount: 0,
   running: false,
@@ -138,16 +145,22 @@ let browseRunId = 0
  */
 let browsePrefetch: { key: string; promise: Promise<CategoryPage> } | null = null
 
-function prefetchKey(bucket: string, sub: string, page: number): string {
-  return `${bucket}::${sub}::${page}`
+function prefetchKey(bucket: string, sub: string, page: number, filters: BrowseFilters): string {
+  return `${bucket}::${sub}::${filters.year ?? ''}::${filters.area ?? ''}::${page}`
 }
 
 /** 悄悄拉下一页。已经到底、或者同一页已经在飞，就什么都不做 */
-function startBrowsePrefetch(bucket: string, sub: string, page: number, pageCount: number): void {
+function startBrowsePrefetch(
+  bucket: string,
+  sub: string,
+  page: number,
+  pageCount: number,
+  filters: BrowseFilters = {}
+): void {
   if (!bucket || page < 1 || page > pageCount) return
-  const key = prefetchKey(bucket, sub, page)
+  const key = prefetchKey(bucket, sub, page, filters)
   if (browsePrefetch?.key === key) return
-  const promise = window.api.category.browse(bucket, sub, page)
+  const promise = window.api.category.browse(bucket, sub, page, filters)
   // 预取失败不弹提示：用户还没滚到那儿，真翻页时会再走一次正常流程并如实报错
   promise.catch(() => undefined)
   browsePrefetch = { key, promise }
@@ -157,9 +170,10 @@ function startBrowsePrefetch(bucket: string, sub: string, page: number, pageCoun
 function takeBrowsePrefetch(
   bucket: string,
   sub: string,
-  page: number
+  page: number,
+  filters: BrowseFilters = {}
 ): Promise<CategoryPage> | null {
-  if (browsePrefetch?.key !== prefetchKey(bucket, sub, page)) return null
+  if (browsePrefetch?.key !== prefetchKey(bucket, sub, page, filters)) return null
   const promise = browsePrefetch.promise
   browsePrefetch = null
   return promise
@@ -408,7 +422,7 @@ interface AppState {
   clearSearch: () => void
   loadDetail: (siteKey: string, vodId: string) => Promise<VodDetail>
   loadCategories: () => Promise<void>
-  browseCategory: (bucket: string, sub?: string) => Promise<void>
+  browseCategory: (bucket: string, sub?: string, filters?: BrowseFilters) => Promise<void>
   browseMore: () => Promise<void>
   clearBrowse: () => void
   loadLive: (force?: boolean) => Promise<void>
@@ -651,26 +665,30 @@ export const useApp = create<AppState>((set, get) => ({
     }
   },
 
-  async browseCategory(bucket, sub = '') {
+  async browseCategory(bucket, sub = '', filters = {}) {
+    const year = filters.year ?? ''
+    const area = filters.area ?? ''
     const runId = ++browseRunId
     // 换分类就把手上那份预取作废
     browsePrefetch = null
-    set({ browse: { ...emptyBrowse(), bucket, sub, running: true } })
+    set({ browse: { ...emptyBrowse(), bucket, sub, year, area, running: true } })
     try {
-      const page = await window.api.category.browse(bucket, sub, 1)
+      const page = await window.api.category.browse(bucket, sub, 1, { year, area })
       if (runId !== browseRunId) return
       set((s) => ({
         browse: {
           ...s.browse,
           running: false,
           sub,
+          year,
+          area,
           page: page.page,
           pageCount: page.pageCount,
           results: page.results
         }
       }))
       // 首屏已经上屏了，趁用户看第一页的时候把下一页拉好
-      startBrowsePrefetch(bucket, sub, page.page + 1, page.pageCount)
+      startBrowsePrefetch(bucket, sub, page.page + 1, page.pageCount, { year, area })
     } catch (err) {
       if (runId !== browseRunId) return
       set((s) => ({ browse: { ...s.browse, running: false, error: (err as Error).message } }))
@@ -684,13 +702,14 @@ export const useApp = create<AppState>((set, get) => ({
     if (current.page >= current.pageCount) return
     const runId = browseRunId
     const next = current.page + 1
+    const filters = { year: current.year, area: current.area }
     // 进入新一页前先清掉上一次的失败标记，否则界面上的「重试」会一直是错误态
     set((s) => ({ browse: { ...s.browse, loadingMore: true, error: undefined } }))
     try {
       // 首屏之后我们已经在后台把这一页拉好了，直接取现成的；没取到才自己发请求
       const page =
-        takeBrowsePrefetch(current.bucket, current.sub, next) ??
-        window.api.category.browse(current.bucket, current.sub, next)
+        takeBrowsePrefetch(current.bucket, current.sub, next, filters) ??
+        window.api.category.browse(current.bucket, current.sub, next, filters)
       const resolved = await page
       if (runId !== browseRunId) return
       set((s) => {
@@ -722,7 +741,8 @@ export const useApp = create<AppState>((set, get) => ({
         current.bucket,
         current.sub,
         resolved.page + 1,
-        Math.max(current.pageCount, resolved.pageCount)
+        Math.max(current.pageCount, resolved.pageCount),
+        filters
       )
     } catch (err) {
       if (runId !== browseRunId) return

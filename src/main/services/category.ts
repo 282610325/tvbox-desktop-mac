@@ -1,4 +1,4 @@
-import type { CategoryBucket, CategoryPage, CategorySiteIds, CategorySub, Site, SiteClass, SiteSearchResult, Vod } from '@shared/types'
+import type { BrowseFilters, CategoryBucket, CategoryPage, CategorySiteIds, CategorySub, Site, SiteClass, SiteSearchResult, Vod } from '@shared/types'
 import { buildCmsBrowseUrl, buildCmsUrl, asArray, isCmsOk } from './cms'
 import { fetchText, parseLooseJson } from './http'
 import { cmsItemToVod } from './search'
@@ -347,36 +347,89 @@ async function browseSite(
   site: Site,
   typeIds: string[],
   page: number,
-  limit: number
+  limit: number,
+  filters: BrowseFilters
 ): Promise<SitePage> {
   const started = Date.now()
   try {
+    // 「更早」没有接口区间参数：内部一次抓 3 页再本地聚合，避免第一页匹配太少。
+    // 其它筛选只抓一页（支持参数的站点已经在服务端筛过了）。
+    const span = filters.year === '更早' ? 3 : 1
+    const firstPage = (page - 1) * span + 1
+
     // ac=detail 会把 vod_play_url 一起带回来，详情页就不用再请求一次
-    const url = buildCmsBrowseUrl(site, 'detail', typeIds, page)
-    const text = await fetchText(url, { header: await resolveHeader(site, url) })
-    const ms = Date.now() - started
-    const payload = parseLooseJson(text)
-    if (!isCmsOk(payload)) {
-      const msg = str((payload as Record<string, unknown>)?.msg) || '接口返回异常'
-      return { result: fail(site, `接口返回异常：${msg}`, ms), pageCount: 0 }
+    const fetchPage = async (p: number): Promise<Record<string, unknown>> => {
+      const url = buildCmsBrowseUrl(site, 'detail', typeIds, p, filters)
+      const text = await fetchText(url, { header: await resolveHeader(site, url) })
+      return parseLooseJson(text) as Record<string, unknown>
     }
-    const body = payload as Record<string, unknown>
-    const raw = asArray<Record<string, unknown>>(body.list)
+
+    const body = await fetchPage(firstPage)
+    if (!isCmsOk(body)) {
+      const msg = str(body?.msg) || '接口返回异常'
+      return { result: fail(site, `接口返回异常：${msg}`, Date.now() - started), pageCount: 0 }
+    }
+    const reported = Number(body.pagecount)
+    const totalPages = Number.isFinite(reported) && reported > 0 ? reported : 0
+
+    const raws = [asArray<Record<string, unknown>>(body.list)]
+    if (span > 1) {
+      const pages: number[] = []
+      for (let p = firstPage + 1; p < firstPage + span; p += 1) {
+        if (totalPages && p > totalPages) break
+        pages.push(p)
+      }
+      const extra = await Promise.all(pages.map((p) => fetchPage(p).catch(() => null)))
+      for (const item of extra) {
+        if (item && isCmsOk(item)) raws.push(asArray<Record<string, unknown>>(item.list))
+      }
+    }
+
+    // 多页合并后按 vod_id 去重
+    const seen = new Set<string>()
+    const raw = raws.flat().filter((item) => {
+      const id = str(item.vod_id ?? item.id)
+      if (!id) return true
+      if (seen.has(id)) return false
+      seen.add(id)
+      return true
+    })
+
+    // 有些采集站不认 year / area 参数，会原样返回整页；这里再兜一层本地过滤，
+    // 保证界面上的结果至少符合所选条件。
+    const wantedYear = String(filters.year ?? '').trim()
+    const wantedArea = String(filters.area ?? '').trim()
+    // 「更早」= 2014 及以前，接口没有区间参数，只能拿整页后在本地聚合
+    const olderThan = wantedYear === '更早' ? 2015 : 0
     const list = raw
-      .slice(0, limit)
       .map((item) => cmsItemToVod(item, site))
       .filter((v) => !isAdultVod(v))
+      .filter((v) => {
+        const year = Number(String(v.vod_year ?? '').trim())
+        if (olderThan) {
+          if (!(year > 0 && year < olderThan)) return false
+        } else if (wantedYear && String(v.vod_year ?? '').trim() !== wantedYear) {
+          return false
+        }
+        if (wantedArea && !String(v.vod_area ?? '').includes(wantedArea)) return false
+        return true
+      })
+      .slice(0, limit)
     // 多数采集站每页固定 20 条，和我们要的 limit 不一定一致，
     // 所以页数优先读接口自己报的 pagecount，读不到才按「这一页满没满」猜
-    const reported = Number(body.pagecount)
-    const pageCount = Number.isFinite(reported) && reported > 0 ? reported : list.length ? page + 1 : page
-    if (!list.length) return { result: fail(site, '这个分类下没有返回内容', ms), pageCount }
+    const pageCount =
+      totalPages > 0 ? Math.ceil(totalPages / span) : list.length ? page + 1 : page
+    if (!list.length) {
+      const message =
+        wantedYear || wantedArea ? '没有符合筛选条件的内容' : '这个分类下没有返回内容'
+      return { result: fail(site, message, Date.now() - started), pageCount }
+    }
     return {
       result: {
         siteKey: site.key,
         siteName: site.name,
         ok: true,
-        ms,
+        ms: Date.now() - started,
         message: `返回 ${list.length} 条`,
         list
       },
@@ -411,7 +464,12 @@ function interleave(lists: Vod[][]): Vod[] {
  * 打开某个大类（可选某个子分类）的一页。
  * `sub` 传空串表示「全部」，这时会把该大类下**每个**子分类都查一遍再合并。
  */
-export async function browseCategory(bucket: string, sub = '', page = 1): Promise<CategoryPage> {
+export async function browseCategory(
+  bucket: string,
+  sub = '',
+  page = 1,
+  filters: BrowseFilters = {}
+): Promise<CategoryPage> {
   const categories = await listCategories()
   const target = categories.find((c) => c.name === bucket)
   if (!target) throw new Error(`没有找到「${bucket}」这个分类`)
@@ -449,7 +507,7 @@ export async function browseCategory(bucket: string, sub = '', page = 1): Promis
       const index = cursor++
       if (index >= jobs.length) return
       const job = jobs[index]
-      pages[index] = await browseSite(job.site, job.ids, page, limit)
+      pages[index] = await browseSite(job.site, job.ids, page, limit, filters)
     }
   }
   await Promise.all(Array.from({ length: Math.min(concurrency, jobs.length) }, () => worker()))
@@ -498,5 +556,5 @@ export async function browseCategory(bucket: string, sub = '', page = 1): Promis
 
   // 各站点能翻到的深度不一样，取最深的那个，界面上至少能一直翻到某一站到底
   const pageCount = Math.max(page, ...siteDepth)
-  return { page, pageCount, bucket, sub, results }
+  return { page, pageCount, bucket, sub, filters, results }
 }

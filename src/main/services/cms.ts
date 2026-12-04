@@ -67,6 +67,10 @@ export interface CmsQuery {
   t?: number | string
   ids?: number | string
   h?: string
+  /** 年份筛选，如 2024；空串表示全部 */
+  year?: string
+  /** 地区筛选，如 大陆 / 美国；空串表示全部 */
+  area?: string
 }
 
 const PLACEHOLDERS: Array<[keyof CmsQuery, RegExp]> = [
@@ -74,7 +78,9 @@ const PLACEHOLDERS: Array<[keyof CmsQuery, RegExp]> = [
   ['wd', /\{(wd|kw|key|keyword)\}/g],
   ['pg', /\{(pg|page)\}/g],
   ['t', /\{(t|type|typeid|class)\}/g],
-  ['ids', /\{(ids|id)\}/g]
+  ['ids', /\{(ids|id)\}/g],
+  ['year', /\{year\}/g],
+  ['area', /\{area\}/g]
 ]
 
 export function buildCmsUrl(site: Site, query: CmsQuery): string {
@@ -99,6 +105,14 @@ export function buildCmsUrl(site: Site, query: CmsQuery): string {
       const sep = out.includes('?') ? (out.endsWith('?') || out.endsWith('&') ? '' : '&') : '?'
       out = `${out}${sep}ids=${encodeURIComponent(String(query.ids))}`
     }
+    // 年份 / 地区同样：模板里没有槽位时补在末尾，站点认不认由它自己决定
+    for (const key of ['year', 'area'] as const) {
+      const value = query[key]
+      if (!value || value === '更早') continue
+      if (new RegExp(`[?&]${key}=`).test(out)) continue
+      const sep = out.includes('?') ? (out.endsWith('?') || out.endsWith('&') ? '' : '&') : '?'
+      out = `${out}${sep}${key}=${encodeURIComponent(value)}`
+    }
     return out
   }
 
@@ -109,6 +123,9 @@ export function buildCmsUrl(site: Site, query: CmsQuery): string {
   if (query.pg !== undefined) params.set('pg', String(query.pg))
   if (query.t !== undefined && query.t !== '') params.set('t', String(query.t))
   if (query.ids !== undefined) params.set('ids', String(query.ids))
+  // 「更早」是本地聚合条件（2014 及以前），不能当成具体年份发给接口
+  if (query.year && query.year !== '更早') params.set('year', query.year)
+  if (query.area) params.set('area', query.area)
 
   const qs = params.toString()
   if (!qs) return url
@@ -128,20 +145,34 @@ export function buildCmsUrl(site: Site, query: CmsQuery): string {
  * 拿回来自己合并；这里传多个 id 只是给模板式站点留个兜底。
  * 模板式站点只有一个 {t} 槽位，塞不下多个值，只取第一个叶子。
  */
-export function buildCmsBrowseUrl(site: Site, ac: string, types: string[], pg: number): string {
+export function buildCmsBrowseUrl(
+  site: Site,
+  ac: string,
+  types: string[],
+  pg: number,
+  filters: { year?: string; area?: string } = {}
+): string {
   const api = site.api ?? ''
   // 只要地址里有任何占位符就算模板式。不能只认 {t}：像
   // `...?ac={ac}&pg={pg}&wd={wd}` 这种没有 {t} 的模板，如果走下面的「追加参数」
   // 分支，模板里的字面量 {ac}/{pg}/{wd} 会和新参数同时留在 URL 上，
   // 服务端读到哪一个完全看它先取哪个，等于随机。
-  const templated = /\{(ac|wd|kw|key|keyword|pg|page|t|type|typeid|class|ids|id|h)\}/.test(api)
+  const templated = /\{(ac|wd|kw|key|keyword|pg|page|t|type|typeid|class|ids|id|h|year|area)\}/.test(api)
   if (templated) {
-    return buildCmsUrl(site, { ac: ac as CmsQuery['ac'], t: types[0] ?? '', pg })
+    return buildCmsUrl(site, {
+      ac: ac as CmsQuery['ac'],
+      t: types[0] ?? '',
+      pg,
+      year: filters.year && filters.year !== '更早' ? filters.year : undefined,
+      area: filters.area
+    })
   }
   const params = new URLSearchParams()
   params.set('ac', ac)
   for (const t of types) if (t) params.append('t', t)
   params.set('pg', String(pg))
+  if (filters.year && filters.year !== '更早') params.set('year', filters.year)
+  if (filters.area) params.set('area', filters.area)
   const sep = api.includes('?') ? (api.endsWith('?') || api.endsWith('&') ? '' : '&') : '?'
   return `${api}${sep}${params.toString()}`
 }
